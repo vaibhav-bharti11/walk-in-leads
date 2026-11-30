@@ -133,11 +133,76 @@ function showToast(message, isError = false, duration = 4000) {
   }, duration);
 }
 
+let feedbackData = [];
+let feedbackVersion = 0;
+const feedbackReport = document.querySelector('#feedback-report');
+const feedbackRatingFilter = document.querySelector('#feedback-rating-filter');
+const feedbackRows = document.querySelector('#feedback-report-rows');
+
+function renderFeedbackReport() {
+  const mode = feedbackRatingFilter.value;
+  const items = feedbackData.filter((item) => mode === 'all' || (mode === 'low' ? item.rating <= 3 : item.rating === Number(mode)));
+  feedbackRows.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'bento-subtext';
+    empty.textContent = 'No feedback matches this filter.';
+    feedbackRows.append(empty);
+  }
+  for (const item of items) {
+    const detail = document.createElement('details');
+    detail.className = 'customer-report-entry';
+    detail.open = true;
+    const summary = document.createElement('summary');
+    const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(item.created_at));
+    const who = [item.name, item.mobile ? formatMobile(item.mobile) : ''].filter(Boolean).join(' · ') || 'Anonymous';
+    summary.textContent = `${item.outlet} · ${item.rating}/5 · ${who} · ${when} · ${item.channel === 'whatsapp' ? 'WhatsApp' : 'Scan page'}`;
+    const text = document.createElement('p');
+    text.className = 'bento-subtext';
+    text.textContent = item.comment || 'No written comment.';
+    detail.append(summary, text);
+    feedbackRows.append(detail);
+  }
+}
+
+async function loadFeedbackReport() {
+  const version = ++feedbackVersion;
+  feedbackData = [];
+  feedbackRows.replaceChildren();
+  const summary = document.querySelector('#feedback-report-summary');
+  summary.textContent = 'Loading feedback…';
+  const outlet = outletFilter.value;
+  try {
+    const response = await fetch(`/api/admin/feedback${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`);
+    if (version !== feedbackVersion) return;
+    if (response.status === 401) return showLogin();
+    const payload = await response.json();
+    if (version !== feedbackVersion) return;
+    if (!response.ok) throw new Error(payload.error);
+    feedbackData = payload.feedback;
+    summary.textContent = payload.total
+      ? `${payload.total} ${payload.total === 1 ? 'response' : 'responses'} · average ${payload.average}/5${outlet ? ` for ${outlet}` : ' across your outlets'}.`
+      : 'No feedback yet.';
+    renderFeedbackReport();
+  } catch {
+    if (version === feedbackVersion) summary.textContent = 'Could not load feedback. Close and reopen to retry.';
+  }
+}
+
+feedbackReport.addEventListener('toggle', () => {
+  if (feedbackReport.open) loadFeedbackReport();
+});
+feedbackRatingFilter.addEventListener('change', renderFeedbackReport);
+
 function showLogin(message = '') {
   customerReportVersion += 1;
   customerReportData = [];
   customerReportRows.replaceChildren();
   customerReport.open = false;
+  feedbackVersion += 1;
+  feedbackData = [];
+  feedbackRows.replaceChildren();
+  feedbackReport.open = false;
   dashboardView.hidden = true;
   loginView.hidden = false;
   loginError.textContent = message;
@@ -354,6 +419,7 @@ async function loadLeads() {
     totalCount.textContent = new Intl.NumberFormat('en-IN').format(payload.total);
     renderAllViews(allCurrentLeads);
     if (customerReport.open) loadCustomerReport();
+    if (feedbackReport.open) loadFeedbackReport();
   } catch (err) {
     showToast('Failed to load guest ledger. Please retry.', true);
   }

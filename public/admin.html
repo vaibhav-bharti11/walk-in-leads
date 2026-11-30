@@ -9,7 +9,7 @@
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css?v=14">
     <script src="/vendor/gsap.min.js" defer></script>
-    <script src="/admin.js?v=14" defer></script>
+    <script src="/admin.js?v=15" defer></script>
     <link rel="stylesheet" href="/reservations.css?v=2">
     <script src="/reservation-panel.js?v=5" defer></script>
   </head>
@@ -197,6 +197,22 @@
             </div>
             <p id="customer-report-result-count" class="bento-subtext" aria-live="polite"></p>
             <div id="customer-report-rows" class="customer-report-rows"></div>
+          </details>
+
+          <details id="feedback-report" class="bento-card customer-report">
+            <summary class="bento-label">Guest feedback &amp; reviews</summary>
+            <p id="feedback-report-summary" class="bento-subtext" aria-live="polite">Open to view guest feedback.</p>
+            <label for="feedback-rating-filter" class="sr-only">Rating</label>
+            <select id="feedback-rating-filter" class="customer-report-filter">
+              <option value="all">All ratings</option>
+              <option value="5">5 stars</option>
+              <option value="4">4 stars</option>
+              <option value="3">3 stars</option>
+              <option value="2">2 stars</option>
+              <option value="1">1 star</option>
+              <option value="low">3 stars and below</option>
+            </select>
+            <div id="feedback-report-rows" class="customer-report-rows"></div>
           </details>
 
           <div id="ledger-status-toast" class="status-toast" role="status" aria-live="polite" hidden>
