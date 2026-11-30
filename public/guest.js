@@ -411,8 +411,16 @@ document.querySelector('#dismiss-duplicate-visit').addEventListener('click', () 
   mobileInput.focus();
 });
 
-outletSelect.addEventListener('change', () => setTheme(outletSelect.value));
+const feedbackVenues = { 'Kampai': 'kampai', 'Basque': 'basque', 'Embassy — Elan Epic': 'embassy-elan', 'Embassy — Vasant Kunj': 'embassy-vk' };
+function updateFeedbackLink() {
+  const link = document.querySelector('#feedback-qr-link');
+  const venue = feedbackVenues[outletSelect.value];
+  link.hidden = !venue;
+  if (venue) link.href = `/feedback-qr?venue=${venue}`;
+}
+outletSelect.addEventListener('change', () => { setTheme(outletSelect.value); updateFeedbackLink(); });
 renderTheme(outletSelect.value);
+updateFeedbackLink();
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();

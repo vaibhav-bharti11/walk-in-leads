@@ -603,6 +603,8 @@ input:focus,
   transition: all 0.2s ease;
 }
 
+.staff-portal-link--left { right: auto; left: max(18px, env(safe-area-inset-left)); }
+
 .staff-portal-link:hover {
   color: #ffffff;
   background: rgba(18, 16, 15, 0.85);

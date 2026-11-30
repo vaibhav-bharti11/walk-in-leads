@@ -1,8 +1,8 @@
-const CACHE = 'avantika-hospitality-v18';
+const CACHE = 'avantika-hospitality-v19';
 const SHELL = [
   '/',
-  '/styles.css?v=14',
-  '/guest.js?v=14',
+  '/styles.css?v=15',
+  '/guest.js?v=16',
   '/reserve',
   '/reserve.js?v=6',
   '/reserve-model.js',
