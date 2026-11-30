@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test && node --check public/guest.js && node --check public/admin.js && node --check public/sw.js && node --check public/reserve.js && node --check public/reservation-panel.js"
+    "test": "node --test && node --check public/guest.js && node --check public/admin.js && node --check public/sw.js && node --check public/reserve.js && node --check public/reservation-panel.js && node --check public/feedback.js && node --check public/feedback-qr.js"
   },
   "dependencies": {
     "gsap": "^3.13.0",
-    "pg": "^8.23.0"
+    "pg": "^8.23.0",
+    "qrcode-generator": "^2.0.4"
   },
   "engines": {
     "node": ">=22"

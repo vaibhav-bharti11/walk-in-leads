@@ -1,0 +1,95 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { VENUES } from './reservations.mjs';
+
+const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+export const FEEDBACK_VENUES = Object.keys(VENUES);
+
+// Reviews are requested at this rating and above. Change with FEEDBACK_GOOGLE_MIN_RATING.
+export const googleMinRating = () => Number(process.env.FEEDBACK_GOOGLE_MIN_RATING || 4);
+
+// FEEDBACK_GOOGLE_REVIEW_URLS = {"basque":"https://search.google.com/local/writereview?placeid=...", ...}
+export function googleReviewUrl(venue, env = process.env) {
+  try { const url = JSON.parse(env.FEEDBACK_GOOGLE_REVIEW_URLS || '{}')[venue]; return /^https:\/\//.test(url || '') ? url : null; }
+  catch { return null; }
+}
+
+export function normalizeMobile(value) {
+  let mobile = String(value || '').replace(/\D/g, '');
+  if (mobile.length === 12 && mobile.startsWith('91')) mobile = mobile.slice(2);
+  return /^[6-9]\d{9}$/.test(mobile) ? mobile : '';
+}
+
+export function validateFeedback(input) {
+  if (!Object.hasOwn(VENUES, input.venue)) fail('Choose an available restaurant.');
+  const rating = Number(input.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) fail('Choose a rating from 1 to 5.');
+  const comment = String(input.comment || '').trim();
+  if (comment.length > 1000) fail('Feedback must be under 1000 characters.');
+  const name = String(input.name || '').trim();
+  if (name.length > 80) fail('Name must be under 80 characters.');
+  const rawMobile = String(input.mobile || '').trim();
+  const mobile = rawMobile ? normalizeMobile(rawMobile) : '';
+  if (rawMobile && !mobile) fail('Enter a valid Indian mobile number or leave it empty.');
+  if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.request_id || '')) fail('Invalid request identifier. Refresh the page.');
+  return { venue: input.venue, outlet: VENUES[input.venue].name, rating, comment, name, mobile };
+}
+
+// What the guest is allowed to see after submitting. Low ratings never get a review prompt.
+export function guestOutcome(feedback, env = process.env) {
+  const url = feedback.rating >= googleMinRating() ? googleReviewUrl(feedback.venue, env) : null;
+  return url ? { askGoogleReview: true, googleReviewUrl: url } : { askGoogleReview: false };
+}
+
+export function createFeedbackStore({ databasePath, connectionString }) {
+  const sqlite = connectionString ? null : new DatabaseSync(databasePath);
+  const pool = connectionString ? new pg.Pool({ connectionString }) : null;
+  const schema = 'CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, request_id TEXT UNIQUE, channel TEXT NOT NULL, venue TEXT, mobile TEXT, status TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL);';
+  const ready = pool ? pool.query(schema) : Promise.resolve(sqlite.exec(schema));
+  async function q(sql, args = []) {
+    await ready;
+    return pool ? (await pool.query(sql, args)).rows : sqlite.prepare(sql.replace(/\$\d+/g, '?')).all(...args);
+  }
+  const parse = (rows) => rows.map((row) => JSON.parse(row.payload));
+  async function save(record) {
+    record.updated_at = new Date().toISOString();
+    await q('UPDATE feedback SET venue=$1, mobile=$2, status=$3, payload=$4, updated_at=$5 WHERE id=$6',
+      [record.venue || null, record.mobile || null, record.status, JSON.stringify(record), record.updated_at, record.id]);
+    return record;
+  }
+  async function insert(record, requestId = null) {
+    record.created_at = record.updated_at = new Date().toISOString();
+    await q('INSERT INTO feedback(id,request_id,channel,venue,mobile,status,payload,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [record.id, requestId, record.channel, record.venue || null, record.mobile || null, record.status, JSON.stringify(record), record.updated_at]);
+    return record;
+  }
+  return {
+    // Scan page submission. A repeated request_id returns the original entry.
+    async submitForm(input, source = 'qr') {
+      const data = validateFeedback(input);
+      const old = await q('SELECT payload FROM feedback WHERE request_id=$1', [input.request_id]);
+      if (old.length) return parse(old)[0];
+      return insert({ id: randomUUID(), channel: source === 'qr' ? 'qr' : 'web', status: 'complete', ...data }, input.request_id);
+    },
+    async activeWhatsApp(mobile) {
+      const rows = await q("SELECT payload FROM feedback WHERE channel='whatsapp' AND mobile=$1 AND status<>'complete' ORDER BY updated_at DESC LIMIT 1", [mobile]);
+      const record = parse(rows)[0];
+      // Abandoned conversations expire after 6 hours.
+      return record && Date.now() - Date.parse(record.updated_at) < 6 * 3600 * 1000 ? record : null;
+    },
+    startWhatsApp: (mobile, venue) => insert({ id: randomUUID(), channel: 'whatsapp', status: venue ? 'awaiting_rating' : 'awaiting_venue', mobile,
+      venue: venue || null, outlet: venue ? VENUES[venue].name : null, rating: null, comment: '', name: '' }),
+    save,
+    async hasWhatsAppMessage(messageId) {
+      const rows = await q('SELECT id FROM feedback WHERE id=$1', ['wamid:' + messageId]);
+      return rows.length > 0;
+    },
+    markWhatsAppMessage: (messageId) => insert({ id: 'wamid:' + messageId, channel: 'whatsapp-seen', status: 'complete' }),
+    async list(outlets) {
+      const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' ORDER BY updated_at DESC LIMIT 500"));
+      return rows.filter((row) => outlets.includes(row.outlet));
+    },
+    async close() { await ready; if (pool) await pool.end(); else sqlite.close(); },
+  };
+}

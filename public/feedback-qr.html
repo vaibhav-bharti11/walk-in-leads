@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#14241c">
+    <title>Feedback QR</title>
+    <link rel="stylesheet" href="/reservations.css?v=6">
+    <script type="module" src="/feedback-qr.js?v=1"></script>
+  </head>
+  <body class="reservation-page" data-venue="basque">
+    <main class="reservation-shell">
+      <section class="reservation-stage">
+        <div class="booking-panel qr-panel">
+          <header class="booking-header">
+            <div><p id="venue-name">Feedback</p><h2>Scan to share feedback</h2></div>
+          </header>
+          <div class="seating-options" id="qr-mode">
+            <label><input type="radio" name="mode" value="page" checked><span><b>Feedback page</b><small>Opens the form</small></span></label>
+            <label id="whatsapp-mode" hidden><input type="radio" name="mode" value="whatsapp"><span><b>WhatsApp</b><small>Starts the chat bot</small></span></label>
+          </div>
+          <img id="qr-image" class="qr-image" alt="QR code for feedback" width="280" height="280">
+          <p id="qr-link" class="booking-fine-print"></p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

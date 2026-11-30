@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { createHmac, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createApp } from '../src/server.mjs';
+import { createFeedbackStore } from '../src/feedback.mjs';
+import { handleWhatsAppMessage } from '../src/feedback-whatsapp.mjs';
+
+const env = { FEEDBACK_GOOGLE_REVIEW_URLS: JSON.stringify({ basque: 'https://search.google.com/local/writereview?placeid=TEST' }) };
+
+async function start() {
+  const directory = mkdtempSync(join(tmpdir(), 'feedback-'));
+  const sent = [];
+  const app = createApp({
+    databasePath: join(directory, 'leads.db'), adminPassword: 'a', sessionSecret: 'test-session-secret-that-is-long-enough', secureCookies: false,
+    companyPasswords: { kampai: 'k', basque: 'basque pw', embassy: 'e' },
+    whatsappSend: async (to, message) => sent.push({ to, message }), whatsappAppSecret: 'appsecret', whatsappVerifyToken: 'verify', feedbackEnv: env,
+  });
+  const server = createServer(app.handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${server.address().port}`, sent, close: async () => { await new Promise((r) => server.close(r)); await app.close(); rmSync(directory, { recursive: true, force: true }); } };
+}
+const post = (url, json, headers = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(json) });
+
+test('scan page: high rating gets the Google review link, low rating gets nothing', async () => {
+  const t = await start();
+  try {
+    const high = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, request_id: randomUUID() })).json();
+    assert.equal(high.askGoogleReview, true);
+    assert.match(high.googleReviewUrl, /writereview/);
+    const four = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 4, request_id: randomUUID() })).json();
+    assert.equal(four.askGoogleReview, true);
+    const lowId = randomUUID();
+    const low = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 3, comment: 'slow service', request_id: lowId })).json();
+    assert.deepEqual(low, { ok: true, askGoogleReview: false });
+    const again = await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 3, comment: 'slow service', request_id: lowId });
+    assert.equal(again.status, 201);
+    assert.equal((await post(`${t.base}/api/feedback`, { venue: 'nope', rating: 3, request_id: randomUUID() })).status, 400);
+    assert.equal((await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 6, request_id: randomUUID() })).status, 400);
+  } finally { await t.close(); }
+});
+
+test('admin sees only own outlet feedback', async () => {
+  const t = await start();
+  try {
+    await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 2, request_id: randomUUID() });
+    await post(`${t.base}/api/feedback`, { venue: 'kampai', rating: 5, request_id: randomUUID() });
+    assert.equal((await fetch(`${t.base}/api/admin/feedback`)).status, 401);
+    const login = await post(`${t.base}/api/admin/login`, { username: 'basque', password: 'basque pw' });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const data = await (await fetch(`${t.base}/api/admin/feedback`, { headers: { cookie } })).json();
+    assert.equal(data.total, 1);
+    assert.equal(data.feedback[0].outlet, 'Basque');
+    assert.equal((await fetch(`${t.base}/api/admin/feedback?outlet=Kampai`, { headers: { cookie } })).status, 403);
+  } finally { await t.close(); }
+});
+
+test('WhatsApp webhook rejects bad signatures and runs the full conversation', async () => {
+  const t = await start();
+  try {
+    const body = (id, message) => JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ id, from: '919876543210', ...message }] } }] }] });
+    const sign = (raw) => 'sha256=' + createHmac('sha256', 'appsecret').update(raw).digest('hex');
+    const send = (raw, signature = sign(raw)) => fetch(`${t.base}/api/whatsapp/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': signature }, body: raw });
+    const bad = body('w0', { type: 'text', text: { body: 'feedback basque' } });
+    assert.equal((await send(bad, 'sha256=00')).status, 401);
+    assert.equal(t.sent.length, 0);
+    assert.equal((await fetch(`${t.base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=123`)).status, 200);
+    assert.equal((await fetch(`${t.base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=x&hub.challenge=123`)).status, 403);
+    const wait = () => new Promise((r) => setTimeout(r, 150));
+    await send(body('w1', { type: 'text', text: { body: 'FEEDBACK basque' } })); await wait();
+    await send(body('w2', { type: 'interactive', interactive: { list_reply: { id: 'rating:5', title: '5' } } })); await wait();
+    await send(body('w3', { type: 'text', text: { body: 'Loved the pasta' } })); await wait();
+    assert.equal(t.sent.length, 4);
+    assert.match(JSON.stringify(t.sent[3].message), /writereview/);
+    const login = await post(`${t.base}/api/admin/login`, { username: 'basque', password: 'basque pw' });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const data = await (await fetch(`${t.base}/api/admin/feedback`, { headers: { cookie } })).json();
+    assert.equal(data.feedback[0].comment, 'Loved the pasta');
+    assert.equal(data.feedback[0].mobile, '9876543210');
+  } finally { await t.close(); }
+});
+
+test('WhatsApp: low rating gets thanks only; duplicates and stray messages are ignored', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'feedback-wa-'));
+  const store = createFeedbackStore({ databasePath: join(directory, 'f.db') });
+  const msg = (id, extra) => ({ id, from: '919876543210', ...extra });
+  try {
+    assert.deepEqual(await handleWhatsAppMessage(store, msg('a0', { type: 'text', text: { body: 'hello' } }), env), []);
+    const first = await handleWhatsAppMessage(store, msg('a1', { type: 'text', text: { body: 'feedback' } }), env);
+    assert.match(JSON.stringify(first), /Which restaurant/);
+    assert.deepEqual(await handleWhatsAppMessage(store, msg('a1', { type: 'text', text: { body: 'feedback' } }), env), []);
+    await handleWhatsAppMessage(store, msg('a2', { type: 'interactive', interactive: { list_reply: { id: 'venue:basque', title: 'Basque' } } }), env);
+    await handleWhatsAppMessage(store, msg('a3', { type: 'text', text: { body: '2' } }), env);
+    const done = await handleWhatsAppMessage(store, msg('a4', { type: 'text', text: { body: 'skip' } }), env);
+    assert.equal(done.length, 1);
+    assert.doesNotMatch(JSON.stringify(done), /google|writereview/i);
+  } finally { await store.close(); rmSync(directory, { recursive: true, force: true }); }
+});

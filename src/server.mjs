@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, customerGroups } from './domain.mjs';
 import { syncLeadToGoogleSheets } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
+import { createFeedbackStore, guestOutcome } from './feedback.mjs';
+import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const BODY_LIMIT = 16 * 1024;
@@ -20,6 +22,11 @@ const STATIC_FILES = new Map([
   ['/reserve-model.js', ['public/reserve-model.js', 'text/javascript; charset=utf-8']],
   ['/reservations.css', ['public/reservations.css', 'text/css; charset=utf-8']],
   ['/reservation-panel.js', ['public/reservation-panel.js', 'text/javascript; charset=utf-8']],
+  ['/feedback', ['public/feedback.html', 'text/html; charset=utf-8']],
+  ['/feedback.js', ['public/feedback.js', 'text/javascript; charset=utf-8']],
+  ['/feedback-qr', ['public/feedback-qr.html', 'text/html; charset=utf-8']],
+  ['/feedback-qr.js', ['public/feedback-qr.js', 'text/javascript; charset=utf-8']],
+  ['/vendor/qrcode.mjs', ['node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
   ['/admin', ['public/admin.html', 'text/html; charset=utf-8']],
   ['/admin.js', ['public/admin.js', 'text/javascript; charset=utf-8']],
@@ -79,6 +86,16 @@ function readJson(request) {
         reject(Object.assign(new Error('Send valid JSON.'), { status: 400 }));
       }
     });
+    request.on('error', reject);
+  });
+}
+
+function readRaw(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', (chunk) => { size += chunk.length; if (size <= 256 * 1024) chunks.push(chunk); });
+    request.on('end', () => size > 256 * 1024 ? reject(Object.assign(new Error('Request is too large.'), { status: 413 })) : resolve(Buffer.concat(chunks)));
     request.on('error', reject);
   });
 }
@@ -155,10 +172,15 @@ export function createApp({
   googleSheetName = process.env.GOOGLE_SHEET_NAME || 'Sheet1',
   googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL,
   dashboardToken = process.env.DASHBOARD_INTEGRATION_TOKEN,
+  whatsappSend = createWhatsAppSender(),
+  whatsappAppSecret = process.env.WHATSAPP_APP_SECRET,
+  whatsappVerifyToken = process.env.WHATSAPP_VERIFY_TOKEN,
+  feedbackEnv = process.env,
 }) {
   if (!leadStore) mkdirSync(dirname(databasePath), { recursive: true });
   const store = leadStore || createLeadStore(databasePath);
   const reservations = databasePath || process.env.DATABASE_URL ? createReservationStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
+  const feedback = databasePath || process.env.DATABASE_URL ? createFeedbackStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
   const sessions = createSessionTools(sessionSecret);
   const passwordSalt = sessionSecret.slice(0, 32);
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${secureCookies ? '; Secure' : ''}`;
@@ -212,6 +234,44 @@ export function createApp({
           venues: await store.dailySummary(date),
           generatedAt: new Date().toISOString(),
         });
+      }
+      if (url.pathname === '/api/feedback-config' && request.method === 'GET') {
+        const venue = url.searchParams.get('venue') || '';
+        if (!Object.hasOwn(VENUES, venue)) return json(response, 404, { error: 'Restaurant not found.' });
+        return json(response, 200, { venue, name: VENUES[venue].name, whatsappNumber: String(feedbackEnv.WHATSAPP_DISPLAY_NUMBER || '').replace(/\D/g, '') || null });
+      }
+      if (url.pathname === '/api/feedback' && request.method === 'POST') {
+        if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
+        const input = await readJson(request);
+        const record = await feedback.submitForm(input, input.source);
+        return json(response, 201, { ok: true, ...guestOutcome(record, feedbackEnv) });
+      }
+      if (url.pathname === '/api/whatsapp/webhook') {
+        if (request.method === 'GET') {
+          const ok = whatsappVerifyToken && url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === whatsappVerifyToken;
+          response.writeHead(ok ? 200 : 403, { 'content-type': 'text/plain' });
+          return response.end(ok ? String(url.searchParams.get('hub.challenge') || '') : '');
+        }
+        if (request.method === 'POST') {
+          const raw = await readRaw(request);
+          if (!feedback || !verifySignature(raw, request.headers['x-hub-signature-256'], whatsappAppSecret)) return empty(response, 401);
+          let payload;
+          try { payload = JSON.parse(raw.toString('utf8')); } catch { return empty(response, 400); }
+          empty(response, 200);
+          handleWebhook(feedback, payload, whatsappSend, feedbackEnv).catch((err) => console.error('WhatsApp feedback failed:', err.message));
+          return;
+        }
+      }
+      if (url.pathname === '/api/admin/feedback' && request.method === 'GET') {
+        const session = authorized(request);
+        if (!session) return json(response, 401, { error: 'Admin sign-in required.' });
+        if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
+        const allowed = scopeOutlets[session.scope] || [];
+        const outlet = url.searchParams.get('outlet') || '';
+        if (outlet && !allowed.includes(outlet)) return json(response, 403, { error: 'This login cannot access that outlet.' });
+        const items = await feedback.list(outlet ? [outlet] : allowed);
+        const average = items.length ? Math.round(items.reduce((sum, item) => sum + item.rating, 0) / items.length * 10) / 10 : null;
+        return json(response, 200, { total: items.length, average, feedback: items, allowedOutlets: allowed });
       }
       if (url.pathname === '/api/reservation-venues' && request.method === 'GET') return json(response,200,{ venues: VENUES });
       if (url.pathname === '/api/reservations' && request.method === 'POST') {
@@ -407,7 +467,7 @@ export function createApp({
     }
   }
 
-  return { handler, close: async () => { await reservations?.close(); await store.close(); } };
+  return { handler, close: async () => { await reservations?.close(); await feedback?.close(); await store.close(); } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

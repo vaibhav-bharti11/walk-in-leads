@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#14241c">
+    <title>Share your feedback</title>
+    <link rel="stylesheet" href="/reservations.css?v=6">
+    <script type="module" src="/feedback.js?v=1"></script>
+  </head>
+  <body class="reservation-page" data-venue="basque">
+    <main class="reservation-shell">
+      <section class="reservation-stage" aria-labelledby="feedback-title">
+        <div class="booking-panel">
+          <header class="booking-header">
+            <div><p id="venue-name">Feedback</p><h2 id="feedback-title">How was your visit?</h2></div>
+            <p class="booking-assurance">It takes under a minute.</p>
+          </header>
+          <form id="feedback-form" class="booking-form" novalidate>
+            <div class="booking-step">
+              <fieldset class="choice-group">
+                <legend>Your rating</legend>
+                <div id="rating-options" class="date-options rating-options">
+                  <button type="button" data-value="1"><small>Very poor</small><b>1</b></button>
+                  <button type="button" data-value="2"><small>Poor</small><b>2</b></button>
+                  <button type="button" data-value="3"><small>Okay</small><b>3</b></button>
+                  <button type="button" data-value="4"><small>Good</small><b>4</b></button>
+                  <button type="button" data-value="5"><small>Excellent</small><b>5</b></button>
+                </div>
+                <input name="rating" type="hidden">
+                <p id="rating-error" class="field-error" role="alert"></p>
+              </fieldset>
+              <label class="field field--full"><span>Anything you would like to add? <small>Optional</small></span><textarea name="comment" maxlength="1000" rows="4" placeholder="Tell us about your visit"></textarea></label>
+              <div class="booking-grid">
+                <label class="field"><span>Your name <small>Optional</small></span><input name="name" autocomplete="name" maxlength="80"></label>
+                <label class="field"><span>Mobile number <small>Optional</small></span><input name="mobile" autocomplete="tel" type="tel" inputmode="numeric" maxlength="14"></label>
+              </div>
+              <button class="reserve-action" type="submit"><span>Send feedback</span></button>
+            </div>
+          </form>
+          <div id="feedback-result" class="booking-result" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
