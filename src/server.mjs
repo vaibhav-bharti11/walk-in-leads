@@ -176,6 +176,8 @@ export function createApp({
   whatsappAppSecret = process.env.WHATSAPP_APP_SECRET,
   whatsappVerifyToken = process.env.WHATSAPP_VERIFY_TOKEN,
   feedbackEnv = process.env,
+  // WhatsApp bot is paused: off unless FEEDBACK_WHATSAPP_ENABLED=true.
+  whatsappEnabled = String(feedbackEnv.FEEDBACK_WHATSAPP_ENABLED || '').toLowerCase() === 'true',
 }) {
   if (!leadStore) mkdirSync(dirname(databasePath), { recursive: true });
   const store = leadStore || createLeadStore(databasePath);
@@ -238,7 +240,7 @@ export function createApp({
       if (url.pathname === '/api/feedback-config' && request.method === 'GET') {
         const venue = url.searchParams.get('venue') || '';
         if (!Object.hasOwn(VENUES, venue)) return json(response, 404, { error: 'Restaurant not found.' });
-        return json(response, 200, { venue, name: VENUES[venue].name, whatsappNumber: String(feedbackEnv.WHATSAPP_DISPLAY_NUMBER || '').replace(/\D/g, '') || null });
+        return json(response, 200, { venue, name: VENUES[venue].name, whatsappNumber: whatsappEnabled ? (String(feedbackEnv.WHATSAPP_DISPLAY_NUMBER || '').replace(/\D/g, '') || null) : null });
       }
       if (url.pathname === '/api/feedback' && request.method === 'POST') {
         if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
@@ -247,6 +249,7 @@ export function createApp({
         return json(response, 201, { ok: true, ...guestOutcome(record, feedbackEnv) });
       }
       if (url.pathname === '/api/whatsapp/webhook') {
+        if (!whatsappEnabled) return empty(response, 404);
         if (request.method === 'GET') {
           const ok = whatsappVerifyToken && url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === whatsappVerifyToken;
           response.writeHead(ok ? 200 : 403, { 'content-type': 'text/plain' });

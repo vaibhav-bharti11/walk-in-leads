@@ -11,13 +11,13 @@ import { handleWhatsAppMessage } from '../src/feedback-whatsapp.mjs';
 
 const env = { FEEDBACK_GOOGLE_REVIEW_URLS: JSON.stringify({ basque: 'https://search.google.com/local/writereview?placeid=TEST' }) };
 
-async function start() {
+async function start({ whatsapp = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'feedback-'));
   const sent = [];
   const app = createApp({
     databasePath: join(directory, 'leads.db'), adminPassword: 'a', sessionSecret: 'test-session-secret-that-is-long-enough', secureCookies: false,
     companyPasswords: { kampai: 'k', basque: 'basque pw', embassy: 'e' },
-    whatsappSend: async (to, message) => sent.push({ to, message }), whatsappAppSecret: 'appsecret', whatsappVerifyToken: 'verify', feedbackEnv: env,
+    whatsappSend: async (to, message) => sent.push({ to, message }), whatsappAppSecret: 'appsecret', whatsappVerifyToken: 'verify', feedbackEnv: { ...env, WHATSAPP_DISPLAY_NUMBER: '+91 98765 43210' }, whatsappEnabled: whatsapp,
   });
   const server = createServer(app.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -59,7 +59,7 @@ test('admin sees only own outlet feedback', async () => {
 });
 
 test('WhatsApp webhook rejects bad signatures and runs the full conversation', async () => {
-  const t = await start();
+  const t = await start({ whatsapp: true });
   try {
     const body = (id, message) => JSON.stringify({ entry: [{ changes: [{ value: { messages: [{ id, from: '919876543210', ...message }] } }] }] });
     const sign = (raw) => 'sha256=' + createHmac('sha256', 'appsecret').update(raw).digest('hex');
@@ -98,4 +98,13 @@ test('WhatsApp: low rating gets thanks only; duplicates and stray messages are i
     assert.equal(done.length, 1);
     assert.doesNotMatch(JSON.stringify(done), /google|writereview/i);
   } finally { await store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('WhatsApp bot is off by default: no webhook, no QR number', async () => {
+  const t = await start();
+  try {
+    assert.equal((await fetch(`${t.base}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=x`)).status, 404);
+    assert.equal((await post(`${t.base}/api/whatsapp/webhook`, {})).status, 404);
+    assert.equal((await (await fetch(`${t.base}/api/feedback-config?venue=basque`)).json()).whatsappNumber, null);
+  } finally { await t.close(); }
 });
