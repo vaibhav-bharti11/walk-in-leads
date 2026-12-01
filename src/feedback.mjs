@@ -10,8 +10,16 @@ export const FEEDBACK_VENUES = Object.keys(VENUES);
 export const googleMinRating = () => Number(process.env.FEEDBACK_GOOGLE_MIN_RATING || 4);
 
 // FEEDBACK_GOOGLE_REVIEW_URLS = {"basque":"https://search.google.com/local/writereview?placeid=...", ...}
+const WRITE = 'https://search.google.com/local/writereview?placeid=';
+// Verified public Google review links, used when the env var is not set.
+export const DEFAULT_REVIEW_URLS = {
+  basque: WRITE + 'ChIJ7RVSDqPXCDkRFObjj4gknRY',
+  kampai: WRITE + 'ChIJl9ATbcAdDTkRnR8R1WyfpKA',
+  'embassy-elan': WRITE + 'ChIJw_9xYUwjDTkRXGt8N6VUV90',
+  'embassy-vk': WRITE + 'ChIJB2Lv0qwdDTkRWqwGtpjr2-8'
+};
 export function googleReviewUrl(venue, env = process.env) {
-  try { const url = JSON.parse(env.FEEDBACK_GOOGLE_REVIEW_URLS || '{}')[venue]; return /^https:\/\//.test(url || '') ? url : null; }
+  try { const url = (env.FEEDBACK_GOOGLE_REVIEW_URLS ? JSON.parse(env.FEEDBACK_GOOGLE_REVIEW_URLS) : env === process.env ? DEFAULT_REVIEW_URLS : {})[venue]; return /^https:\/\//.test(url || '') ? url : null; }
   catch { return null; }
 }
 
