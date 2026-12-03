@@ -156,7 +156,7 @@ function renderFeedbackReport() {
     const summary = document.createElement('summary');
     const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(item.created_at));
     const who = [item.name, item.mobile ? formatMobile(item.mobile) : ''].filter(Boolean).join(' · ') || 'Anonymous';
-    summary.textContent = `${item.outlet} · ${item.rating}/5 · ${who} · ${when} · ${item.channel === 'whatsapp' ? 'WhatsApp' : 'Scan page'}`;
+    summary.textContent = `${item.outlet} · ${item.rating}/5${item.food_rating ? ` (food ${item.food_rating}, service ${item.service_rating})` : ''} · ${who} · ${when} · ${item.channel === 'whatsapp' ? 'WhatsApp' : 'Scan page'}`;
     const text = document.createElement('p');
     text.className = 'bento-subtext';
     text.textContent = item.comment || 'No written comment.';

@@ -31,7 +31,16 @@ export function normalizeMobile(value) {
 
 export function validateFeedback(input) {
   if (!Object.hasOwn(VENUES, input.venue)) fail('Choose an available restaurant.');
-  const rating = Number(input.rating);
+  const part = (value, label) => {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 5) fail(`Rate the ${label} from 1 to 5.`);
+    return n;
+  };
+  const hasParts = input.food_rating !== undefined || input.service_rating !== undefined;
+  const food = hasParts ? part(input.food_rating, 'food') : null;
+  const service = hasParts ? part(input.service_rating, 'service') : null;
+  // Overall rating drives the Google review ask. With two questions it is the average rounded down.
+  const rating = hasParts ? Math.floor((food + service) / 2) : Number(input.rating);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) fail('Choose a rating from 1 to 5.');
   const comment = String(input.comment || '').trim();
   if (comment.length > 1000) fail('Feedback must be under 1000 characters.');
@@ -41,7 +50,7 @@ export function validateFeedback(input) {
   const mobile = rawMobile ? normalizeMobile(rawMobile) : '';
   if (rawMobile && !mobile) fail('Enter a valid Indian mobile number or leave it empty.');
   if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.request_id || '')) fail('Invalid request identifier. Refresh the page.');
-  return { venue: input.venue, outlet: VENUES[input.venue].name, rating, comment, name, mobile };
+  return { venue: input.venue, outlet: VENUES[input.venue].name, rating, ...(hasParts ? { food_rating: food, service_rating: service } : {}), comment, name, mobile };
 }
 
 // What the guest is allowed to see after submitting. Low ratings never get a review prompt.

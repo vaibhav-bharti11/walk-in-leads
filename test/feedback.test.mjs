@@ -108,3 +108,14 @@ test('WhatsApp bot is off by default: no webhook, no QR number', async () => {
     assert.equal((await (await fetch(`${t.base}/api/feedback-config?venue=basque`)).json()).whatsappNumber, null);
   } finally { await t.close(); }
 });
+
+test('scan page: food and service ratings are stored and the lower average decides the review ask', async () => {
+  const t = await start();
+  try {
+    const good = await (await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, service_rating: 5, request_id: randomUUID() })).json();
+    assert.equal(good.askGoogleReview, true);
+    const mixed = await (await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, service_rating: 2, request_id: randomUUID() })).json();
+    assert.equal(mixed.askGoogleReview, false);
+    assert.equal((await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, request_id: randomUUID() })).status, 400);
+  } finally { await t.close(); }
+});

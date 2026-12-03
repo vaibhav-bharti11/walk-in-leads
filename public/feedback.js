@@ -1,6 +1,5 @@
 const form = document.querySelector('#feedback-form');
 const result = document.querySelector('#feedback-result');
-const ratingError = document.querySelector('#rating-error');
 const params = new URLSearchParams(location.search);
 const venue = params.get('venue') || '';
 const source = params.get('source') === 'qr' ? 'qr' : 'web';
@@ -13,24 +12,33 @@ fetch(`/api/feedback-config?venue=${encodeURIComponent(venue)}`).then((r) => r.o
   document.title = `Feedback · ${config.name}`;
 });
 
-const buttons = [...document.querySelectorAll('#rating-options button')];
-for (const button of buttons) {
-  button.onclick = () => {
-    form.elements.rating.value = button.dataset.value;
-    ratingError.textContent = '';
-    buttons.forEach((item) => item.classList.toggle('is-selected', item === button));
-  };
+const groups = [...document.querySelectorAll('[data-question]')];
+for (const group of groups) {
+  const buttons = [...group.querySelectorAll('button')];
+  const input = group.querySelector('input[type="hidden"]');
+  const error = group.querySelector('.field-error');
+  for (const button of buttons) {
+    button.onclick = () => {
+      input.value = button.dataset.value;
+      error.textContent = '';
+      buttons.forEach((item) => item.classList.toggle('is-selected', item === button));
+    };
+  }
 }
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (!form.elements.rating.value) { ratingError.textContent = 'Please choose a rating.'; return; }
+  let missing = false;
+  for (const group of groups) {
+    if (!group.querySelector('input[type="hidden"]').value) { group.querySelector('.field-error').textContent = 'Please choose a rating.'; missing = true; }
+  }
+  if (missing) return;
   const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;
   try {
     const response = await fetch('/api/feedback', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ venue, source, request_id: requestId, rating: form.elements.rating.value,
+      body: JSON.stringify({ venue, source, request_id: requestId, food_rating: form.elements.food_rating.value, service_rating: form.elements.service_rating.value,
         comment: form.elements.comment.value, name: form.elements.name.value, mobile: form.elements.mobile.value }),
     });
     const data = await response.json();
@@ -53,7 +61,7 @@ form.addEventListener('submit', async (event) => {
       result.append(note, link);
     }
   } catch (error) {
-    ratingError.textContent = error.message || 'Something went wrong. Try again.';
+    groups[groups.length - 1].querySelector('.field-error').textContent = error.message || 'Something went wrong. Try again.';
     submit.disabled = false;
   }
 });
