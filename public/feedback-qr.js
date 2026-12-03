@@ -26,5 +26,12 @@ else {
   document.querySelector('#venue-name').textContent = config.name;
   if (config.whatsappNumber) document.querySelector('#whatsapp-mode').hidden = false;
   document.querySelectorAll('input[name="mode"]').forEach((input) => input.addEventListener('change', render));
+  const pageMode = document.querySelector('input[name="mode"][value="page"]').closest('label');
+  pageMode.style.cursor = 'pointer';
+  pageMode.setAttribute('role', 'link');
+  pageMode.addEventListener('click', (event) => {
+    event.preventDefault();
+    location.href = `${location.origin}/feedback?venue=${encodeURIComponent(venue)}&source=qr`;
+  });
   render();
 }
