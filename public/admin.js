@@ -400,12 +400,34 @@ function renderAllViews(leads) {
   }
 }
 
+// Optional ?outlet=<exact outlet name>: preselects the in-page filter once. Login and per-group scoping are unchanged.
+let pendingOutlet = typeof window.location?.search === 'string' ? new URLSearchParams(window.location.search).get('outlet') : null;
+if (pendingOutlet && ![...(outletFilter.options || [])].some((o) => o.value === pendingOutlet)) pendingOutlet = null;
+
+function selectOutletPill(value) {
+  outletFilter.value = value;
+  filterPills.forEach((pill) => pill.classList.toggle('is-active', pill.getAttribute('data-outlet') === value));
+}
+
 async function loadLeads() {
+  let appliedPending = false;
+  if (pendingOutlet) {
+    selectOutletPill(pendingOutlet);
+    pendingOutlet = null;
+    appliedPending = true;
+  }
   const outlet = outletFilter.value;
   exportLink.href = `/api/admin/export${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`;
   try {
     const response = await fetch(`/api/admin/leads${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`);
-    if (response.status === 401) return showLogin();
+    if (response.status === 401) {
+      if (appliedPending) pendingOutlet = outlet;
+      return showLogin();
+    }
+    if (response.status === 403 && appliedPending) {
+      selectOutletPill('');
+      return loadLeads();
+    }
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error);
     const allowedOutlets = payload.allowedOutlets || [];

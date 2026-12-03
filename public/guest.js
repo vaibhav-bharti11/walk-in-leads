@@ -419,6 +419,11 @@ function updateFeedbackLink() {
   if (venue) link.href = `/feedback-qr?venue=${venue}`;
 }
 outletSelect.addEventListener('change', () => { setTheme(outletSelect.value); updateFeedbackLink(); });
+// Optional ?outlet=<exact outlet name> preselects an outlet. Unknown or missing values change nothing.
+{
+  const requested = new URLSearchParams(window.location.search || '').get('outlet');
+  if (requested && [...outletSelect.options].some((o) => o.value === requested)) outletSelect.value = requested;
+}
 renderTheme(outletSelect.value);
 updateFeedbackLink();
 
