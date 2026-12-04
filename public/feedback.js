@@ -26,12 +26,26 @@ for (const group of groups) {
   }
 }
 
+const nameInput = form.elements.name;
+const mobileInput = form.elements.mobile;
+const fieldError = (input) => input.closest('.field').querySelector('.field-error');
+const normalizeMobile = (value) => {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  return digits;
+};
+for (const input of [nameInput, mobileInput]) {
+  input.addEventListener('input', () => { fieldError(input).textContent = ''; });
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   let missing = false;
   for (const group of groups) {
     if (!group.querySelector('input[type="hidden"]').value) { group.querySelector('.field-error').textContent = 'Please choose a rating.'; missing = true; }
   }
+  if (!nameInput.value.trim()) { fieldError(nameInput).textContent = 'Please enter your name.'; missing = true; }
+  if (!/^[6-9]\d{9}$/.test(normalizeMobile(mobileInput.value))) { fieldError(mobileInput).textContent = 'Enter a valid 10-digit mobile number.'; missing = true; }
   if (missing) return;
   const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;

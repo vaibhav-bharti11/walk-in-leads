@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#14241c">
     <title>Share your feedback</title>
     <link rel="stylesheet" href="/reservations.css?v=6">
-    <script type="module" src="/feedback.js?v=1"></script>
+    <script type="module" src="/feedback.js?v=2"></script>
   </head>
   <body class="reservation-page" data-venue="basque">
     <main class="reservation-shell">
@@ -33,8 +33,8 @@
               </fieldset>
               <label class="field field--full"><span>Anything you would like to add? <small>Optional</small></span><textarea name="comment" maxlength="1000" rows="4" placeholder="Tell us about your visit"></textarea></label>
               <div class="booking-grid">
-                <label class="field"><span>Your name <small>Optional</small></span><input name="name" autocomplete="name" maxlength="80"></label>
-                <label class="field"><span>Mobile number <small>Optional</small></span><input name="mobile" autocomplete="tel" type="tel" inputmode="numeric" maxlength="14"></label>
+                <label class="field"><span>Your name</span><input name="name" autocomplete="name" maxlength="80" placeholder="Your name" required><p class="field-error" role="alert"></p></label>
+                <label class="field"><span>Mobile number</span><input name="mobile" autocomplete="tel" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile number" required><p class="field-error" role="alert"></p></label>
               </div>
               <button class="reserve-action" type="submit"><span>Send feedback</span></button>
             </div>

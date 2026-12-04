@@ -45,10 +45,11 @@ export function validateFeedback(input) {
   const comment = String(input.comment || '').trim();
   if (comment.length > 1000) fail('Feedback must be under 1000 characters.');
   const name = String(input.name || '').trim();
+  if (!name) fail('Please enter your name.');
   if (name.length > 80) fail('Name must be under 80 characters.');
   const rawMobile = String(input.mobile || '').trim();
   const mobile = rawMobile ? normalizeMobile(rawMobile) : '';
-  if (rawMobile && !mobile) fail('Enter a valid Indian mobile number or leave it empty.');
+  if (!mobile) fail('Enter a valid 10-digit mobile number.');
   if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.request_id || '')) fail('Invalid request identifier. Refresh the page.');
   return { venue: input.venue, outlet: VENUES[input.venue].name, rating, ...(hasParts ? { food_rating: food, service_rating: service } : {}), comment, name, mobile };
 }
