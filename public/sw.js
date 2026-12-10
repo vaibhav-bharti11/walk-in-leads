@@ -1,4 +1,4 @@
-const CACHE = 'avantika-hospitality-v20';
+const CACHE = 'avantika-hospitality-v21';
 const SHELL = [
   '/',
   '/styles.css?v=16',

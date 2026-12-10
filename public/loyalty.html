@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#181514">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Loyalty Desk | Avantika Hospitality Collection</title>
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css?v=16">
+    <link rel="stylesheet" href="/loyalty.css?v=1">
+    <script src="/loyalty.js?v=1" defer></script>
+  </head>
+  <body class="admin-page loyalty-page">
+    <main>
+      <section id="login-view" class="login-view" aria-labelledby="login-heading">
+        <div class="login-card">
+          <div class="login-crest" aria-hidden="true">AH</div>
+          <p class="admin-wordmark">Avantika Hospitality Collection</p>
+          <h2 id="login-heading">Loyalty Desk</h2>
+          <p class="login-copy">Sign in to log visits, award points and redeem rewards at the table.</p>
+          <form id="login-form" class="login-form" novalidate>
+            <div class="field-group">
+              <label for="admin-username">Username</label>
+              <input id="admin-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Company username" required>
+            </div>
+            <div class="field-group">
+              <label for="admin-password">Password</label>
+              <input id="admin-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••••••" required>
+            </div>
+            <button class="primary-action liquid-button" type="submit">
+              <span>Open Loyalty Desk</span>
+            </button>
+            <p id="login-error" class="field-error centered" role="alert"></p>
+          </form>
+          <a class="back-link" href="/admin">Back to Guest Ledger</a>
+        </div>
+      </section>
+
+      <section id="desk-view" class="desk-view" hidden>
+        <header class="desk-header">
+          <div class="desk-brand">
+            <span class="desk-mark" aria-hidden="true">AH</span>
+            <div>
+              <strong>Loyalty Desk</strong>
+              <small>Points, visits and rewards</small>
+            </div>
+          </div>
+          <div class="desk-header-actions">
+            <a class="desk-link" href="/admin">Guest Ledger</a>
+            <button id="sign-out" class="desk-link" type="button">Sign out</button>
+          </div>
+        </header>
+
+        <p id="rules-line" class="rules-line"></p>
+
+        <nav id="outlet-pills" class="outlet-pills" aria-label="Outlet"></nav>
+
+        <section class="desk-panel">
+          <div class="panel-head">
+            <h2>Find a guest</h2>
+            <button id="add-guest-toggle" class="ghost-btn" type="button">+ Add guest</button>
+          </div>
+          <form id="search-form" class="inline-form">
+            <input id="search-input" type="search" inputmode="search" placeholder="Mobile number or name" autocomplete="off">
+            <button class="solid-btn" type="submit">Search</button>
+          </form>
+
+          <form id="add-guest-form" class="stack-form" hidden>
+            <div class="row">
+              <label>Name<input name="name" type="text" required maxlength="80" autocomplete="off"></label>
+              <label>Mobile<input name="mobile" type="tel" inputmode="numeric" required autocomplete="off"></label>
+            </div>
+            <div class="row">
+              <label>Birthday<input name="birthday" type="date"></label>
+              <label>Outlet<select name="outlet"></select></label>
+            </div>
+            <button class="solid-btn" type="submit">Save guest</button>
+            <p class="form-note" data-note></p>
+          </form>
+
+          <ul id="guest-list" class="guest-list"></ul>
+          <p id="guest-empty" class="empty-note" hidden>No guests here yet. Guests join from the feedback form, or add one above.</p>
+        </section>
+
+        <section id="guest-card" class="desk-panel" hidden>
+          <div class="panel-head">
+            <h2 id="guest-name">Guest</h2>
+            <button id="close-guest" class="ghost-btn" type="button">Close</button>
+          </div>
+          <p id="guest-meta" class="guest-meta"></p>
+          <p id="guest-balance" class="balance"></p>
+
+          <div class="action-grid">
+            <form id="visit-form" class="action-card">
+              <h3>Log a visit</h3>
+              <label>Bill amount (₹)<input name="bill_amount" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+              <p class="hint" data-hint></p>
+              <button class="solid-btn" type="submit">Add visit &amp; points</button>
+            </form>
+            <form id="redeem-form" class="action-card">
+              <h3>Redeem</h3>
+              <label>Points<input name="points" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+              <p class="hint" data-hint></p>
+              <button class="solid-btn" type="submit">Redeem points</button>
+            </form>
+          </div>
+          <p id="code-banner" class="code-banner" hidden></p>
+          <p id="card-note" class="form-note" data-note></p>
+
+          <h3 class="sub-head">History</h3>
+          <ul id="event-list" class="event-list"></ul>
+        </section>
+
+        <section class="desk-panel">
+          <div class="panel-head">
+            <h2>WhatsApp offers to send</h2>
+            <span id="offer-count" class="count-chip">0</span>
+          </div>
+          <p class="form-note">Tap “Open WhatsApp”, send the message from the outlet's phone, then mark it sent.</p>
+          <ul id="offer-list" class="offer-list"></ul>
+          <p id="offer-empty" class="empty-note" hidden>No offers waiting.</p>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

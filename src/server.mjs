@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, customerGroups } from './domain.mjs';
 import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
-import { createFeedbackStore, guestOutcome, validateIncentive, visitedQuestion } from './feedback.mjs';
+import { createFeedbackStore, guestOutcome, normalizeMobile, validateIncentive, visitedQuestion } from './feedback.mjs';
+import { createLoyaltyStore } from './loyalty.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -26,6 +27,9 @@ const STATIC_FILES = new Map([
   ['/feedback.js', ['public/feedback.js', 'text/javascript; charset=utf-8']],
   ['/feedback-qr', ['public/feedback-qr.html', 'text/html; charset=utf-8']],
   ['/feedback-qr.js', ['public/feedback-qr.js', 'text/javascript; charset=utf-8']],
+  ['/loyalty', ['public/loyalty.html', 'text/html; charset=utf-8']],
+  ['/loyalty.js', ['public/loyalty.js', 'text/javascript; charset=utf-8']],
+  ['/loyalty.css', ['public/loyalty.css', 'text/css; charset=utf-8']],
   ['/vendor/qrcode.mjs', ['node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
   ['/admin', ['public/admin.html', 'text/html; charset=utf-8']],
@@ -184,6 +188,7 @@ export function createApp({
   const store = leadStore || createLeadStore(databasePath);
   const reservations = databasePath || process.env.DATABASE_URL ? createReservationStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
   const feedback = databasePath || process.env.DATABASE_URL ? createFeedbackStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
+  const loyalty = databasePath || process.env.DATABASE_URL ? createLoyaltyStore({ databasePath, connectionString: process.env.DATABASE_URL, env: feedbackEnv }) : null;
   const sessions = createSessionTools(sessionSecret);
   const passwordSalt = sessionSecret.slice(0, 32);
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${secureCookies ? '; Secure' : ''}`;
@@ -293,7 +298,18 @@ export function createApp({
         await feedback.save(record);
         record.incentive.sheet = await syncFeedbackOptIn(record);
         await feedback.save(record);
-        return json(response, 201, { ok: true, sheet: record.incentive.sheet });
+        // The same name, number and birthday enrol the guest in the loyalty programme.
+        let enrolled = false;
+        if (loyalty) {
+          try {
+            const guest = await loyalty.upsertGuest({ name: data.name, mobile: data.mobile, birthday: data.birthday, outlet: record.outlet, source: 'feedback' });
+            await loyalty.queueOffer({ guest, outlet: record.outlet });
+            enrolled = true;
+          } catch (error) {
+            console.error('Loyalty enrolment failed:', error.message);
+          }
+        }
+        return json(response, 201, { ok: true, sheet: record.incentive.sheet, loyalty: { enrolled } });
       }
       if (url.pathname === '/api/whatsapp/webhook') {
         if (!whatsappEnabled) return empty(response, 404);
@@ -421,6 +437,54 @@ export function createApp({
         return json(response, 401, { error: 'Admin sign-in required.' });
       }
 
+      if (url.pathname.startsWith('/api/admin/loyalty')) {
+        if (!loyalty) return json(response, 503, { error: 'Loyalty is unavailable.' });
+        const allowed = scopeOutlets[session.scope] || [];
+        const pickOutlet = (value) => {
+          const outlet = String(value || '').trim();
+          if (outlet && !allowed.includes(outlet)) throw Object.assign(new Error('This login cannot access that outlet.'), { status: 403 });
+          return outlet;
+        };
+        if (request.method === 'GET' && url.pathname === '/api/admin/loyalty') {
+          const outlet = pickOutlet(url.searchParams.get('outlet'));
+          const outlets = outlet ? [outlet] : allowed;
+          const [guests, offers] = await Promise.all([loyalty.listGuests(outlets), loyalty.pendingOffers(outlets)]);
+          return json(response, 200, { rules: loyalty.rules, guests, offers, allowedOutlets: allowed, outlet });
+        }
+        if (request.method === 'GET' && url.pathname === '/api/admin/loyalty/guest') {
+          const mobile = normalizeMobile(url.searchParams.get('mobile') || '');
+          if (!mobile) return json(response, 400, { error: 'Enter the guest mobile number.' });
+          const detail = await loyalty.guestDetail(mobile);
+          if (!detail) return json(response, 404, { error: 'That number is not in the loyalty list yet.' });
+          const seenAt = [detail.guest.outlet, ...detail.events.map((event) => event.outlet)].filter(Boolean);
+          if (!seenAt.some((name) => allowed.includes(name))) return json(response, 403, { error: 'This login cannot access that outlet.' });
+          return json(response, 200, detail);
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/guest') {
+          const input = await readJson(request);
+          const outlet = pickOutlet(input.outlet);
+          const guest = await loyalty.upsertGuest({ ...input, outlet: outlet || allowed[0], source: 'staff' });
+          return json(response, 201, await loyalty.guestDetail(guest.mobile));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/visit') {
+          const input = await readJson(request);
+          pickOutlet(input.outlet);
+          return json(response, 201, await loyalty.logVisit(input, session.scope));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/redeem') {
+          const input = await readJson(request);
+          pickOutlet(input.outlet);
+          return json(response, 201, await loyalty.redeem(input, session.scope));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/offer') {
+          const input = await readJson(request);
+          const offer = await loyalty.markOfferSent(String(input.id || ''));
+          if (!offer) return json(response, 404, { error: 'Offer not found.' });
+          return json(response, 200, { offer });
+        }
+        return json(response, 404, { error: 'Not found.' });
+      }
+
       if (request.method === 'GET' && url.pathname === '/api/admin/customers') {
         const outlet = url.searchParams.get('outlet') || undefined;
         if (outlet && !(scopeOutlets[session.scope] || []).includes(outlet)) {
@@ -519,7 +583,7 @@ export function createApp({
     }
   }
 
-  return { handler, close: async () => { await reservations?.close(); await feedback?.close(); await store.close(); } };
+  return { handler, close: async () => { await reservations?.close(); await feedback?.close(); await loyalty?.close(); await store.close(); } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
