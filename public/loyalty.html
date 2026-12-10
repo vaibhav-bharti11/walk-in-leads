@@ -121,6 +121,34 @@
           <ul id="offer-list" class="offer-list"></ul>
           <p id="offer-empty" class="empty-note" hidden>No offers waiting.</p>
         </section>
+
+        <section class="desk-panel">
+          <div class="panel-head">
+            <h2>Programme settings</h2>
+            <span id="settings-scope-note" class="count-chip"></span>
+          </div>
+          <p class="form-note">What the programme gives and how points work. Saving here changes the desk and every new WhatsApp offer, no code needed.</p>
+          <form id="settings-form" class="stack-form">
+            <label>Applies to<select name="scope" id="settings-scope"></select></label>
+            <div class="row">
+              <label>Rupees per point<input name="rupeesPerPoint" type="number" min="1" step="1"></label>
+              <label>Value of one point<input name="pointValueRupees" type="number" min="1" step="1"></label>
+            </div>
+            <div class="row">
+              <label>Minimum redemption (points)<input name="minRedeemPoints" type="number" min="1" step="1"></label>
+              <label>Redemption step (points)<input name="redeemStepPoints" type="number" min="1" step="1"></label>
+              <label>Points expire after (months)<input name="expiryMonths" type="number" min="1" step="1"></label>
+            </div>
+            <div class="row">
+              <label>Discount line<input name="offerDiscount" type="text" maxlength="120"></label>
+              <label>Complimentary item line<input name="offerDrink" type="text" maxlength="120"></label>
+            </div>
+            <label>WhatsApp offer message<textarea name="offerMessage" rows="4" maxlength="600"></textarea></label>
+            <p class="form-note">Placeholders you can use: {name} the guest's first name, {outlet}, {discount}, {drink}.</p>
+            <button class="solid-btn" type="submit">Save settings</button>
+            <p class="form-note" data-note></p>
+          </form>
+        </section>
       </section>
     </main>
   </body>

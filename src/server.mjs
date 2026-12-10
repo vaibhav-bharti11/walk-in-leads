@@ -446,10 +446,32 @@ export function createApp({
           return outlet;
         };
         if (request.method === 'GET' && url.pathname === '/api/admin/loyalty') {
-          const outlet = pickOutlet(url.searchParams.get('outlet'));
+          // A single-outlet login lands on its own outlet so it sees its own settings and guests.
+          const outlet = pickOutlet(url.searchParams.get('outlet')) || (session.scope === 'all' ? '' : allowed[0]);
           const outlets = outlet ? [outlet] : allowed;
           const [guests, offers] = await Promise.all([loyalty.listGuests(outlets), loyalty.pendingOffers(outlets)]);
-          return json(response, 200, { rules: loyalty.rules, guests, offers, allowedOutlets: allowed, outlet });
+          return json(response, 200, {
+            settings: await loyalty.settingsFor(outlet || null),
+            overview: await loyalty.settingsOverview(allowed),
+            canEditDefault: session.scope === 'all',
+            guests, offers, allowedOutlets: allowed, outlet,
+          });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/settings') {
+          const input = await readJson(request);
+          const scope = String(input.scope || '').trim();
+          if (!scope) {
+            if (session.scope !== 'all') return json(response, 403, { error: 'Only the group login can change the shared default.' });
+          } else if (!allowed.includes(scope)) {
+            return json(response, 403, { error: 'This login cannot change that outlet.' });
+          }
+          const saved = await loyalty.saveSettings(scope, input);
+          return json(response, 200, {
+            scope: saved.scope,
+            settings: saved.settings,
+            overview: await loyalty.settingsOverview(allowed),
+            offers: await loyalty.pendingOffers(scope ? [scope] : allowed),
+          });
         }
         if (request.method === 'GET' && url.pathname === '/api/admin/loyalty/guest') {
           const mobile = normalizeMobile(url.searchParams.get('mobile') || '');
@@ -576,6 +598,7 @@ export function createApp({
       return json(response, 404, { error: 'Not found.' });
     } catch (error) {
       const status = error.status || (error.field ? 400 : 500);
+      if (status === 500) console.error('Unhandled request error:', error);
       const body = { error: status === 500 ? 'Something went wrong.' : error.message };
       if (error.field) body.field = error.field;
       if (error.code === 'same_day_group_duplicate') body.code = error.code;

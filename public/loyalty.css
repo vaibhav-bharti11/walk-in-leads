@@ -63,7 +63,7 @@
 .row label { flex: 1 1 160px; }
 
 label { display: block; font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-light); margin-bottom: 4px; }
-input, select {
+input, select, textarea {
   width: 100%; box-sizing: border-box;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--line-light);
@@ -72,7 +72,8 @@ input, select {
   font: inherit; font-size: 0.95rem;
   padding: 10px 12px;
 }
-input:focus, select:focus { outline: none; border-color: var(--brass); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brass); }
+textarea { resize: vertical; line-height: 1.45; }
 .stack-form .row { margin-bottom: 10px; }
 
 .solid-btn, .ghost-btn {

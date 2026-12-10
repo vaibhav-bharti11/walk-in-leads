@@ -1,5 +1,8 @@
 const state = {
-  rules: null,
+  settings: null,
+  overview: null,
+  canEditDefault: false,
+  settingsScope: '',
   guests: [],
   offers: [],
   allowedOutlets: [],
@@ -56,9 +59,48 @@ function outletLabel(name) {
 }
 
 function renderRules() {
-  const rules = state.rules;
-  if (!rules) return;
-  $('#rules-line').textContent = `Earn 1 point for every ${money(rules.rupeesPerPoint)} on the bill. Each point is worth ${money(rules.pointValueRupees)}. Redeem from ${rules.minRedeemPoints} points in steps of ${rules.redeemStepPoints}. Points expire ${rules.expiryMonths} months after they are earned.`;
+  const settings = state.settings;
+  if (!settings) return;
+  const scope = state.outlet ? outletLabel(state.outlet) : 'all outlets';
+  $('#rules-line').textContent = `${scope}: earn 1 point for every ${money(settings.rupeesPerPoint)} on the bill. Each point is worth ${money(settings.pointValueRupees)}. Redeem from ${settings.minRedeemPoints} points in steps of ${settings.redeemStepPoints}. Points expire ${settings.expiryMonths} months after they are earned.`;
+}
+
+const SETTING_FIELDS = ['rupeesPerPoint', 'pointValueRupees', 'minRedeemPoints', 'redeemStepPoints', 'expiryMonths', 'offerDiscount', 'offerDrink', 'offerMessage'];
+
+function settingsForScope(scope) {
+  if (!state.overview) return null;
+  if (!scope) return state.overview.default;
+  return (state.overview.outlets[scope] || {}).settings || null;
+}
+
+function fillSettings(scope) {
+  const form = $('#settings-form');
+  const settings = settingsForScope(scope);
+  if (!settings) return;
+  for (const field of SETTING_FIELDS) form.elements[field].value = settings[field];
+  const customised = scope ? Boolean((state.overview.outlets[scope] || {}).customised) : false;
+  $('#settings-scope-note').textContent = scope
+    ? (customised ? 'This outlet has its own settings' : 'Following the shared default')
+    : 'Shared default for every outlet';
+  note(form.querySelector('[data-note]'), '');
+}
+
+function renderSettings() {
+  const select = $('#settings-scope');
+  const options = [];
+  if (state.canEditDefault) options.push({ value: '', label: 'Shared default (all outlets)' });
+  for (const name of state.allowedOutlets) options.push({ value: name, label: outletLabel(name) });
+  select.replaceChildren(...options.map((option) => {
+    const node = el('option', '', option.label);
+    node.value = option.value;
+    return node;
+  }));
+  const wanted = options.some((option) => option.value === state.settingsScope)
+    ? state.settingsScope
+    : (options[0] ? options[0].value : '');
+  state.settingsScope = wanted;
+  select.value = wanted;
+  fillSettings(wanted);
 }
 
 function renderPills() {
@@ -134,13 +176,14 @@ function renderDetail(detail) {
   $('#guest-card').hidden = false;
   $('#guest-name').textContent = guest.name;
   $('#guest-meta').textContent = `${guest.mobile}${guest.birthday ? ` · Birthday ${guest.birthday}` : ''} · ${guest.visits} visit${guest.visits === 1 ? '' : 's'}${guest.outlets && guest.outlets.length ? ` · ${guest.outlets.map(outletLabel).join(', ')}` : ''}`;
-  $('#guest-balance').textContent = `${guest.points} points · worth ${money(guest.points * state.rules.pointValueRupees)}`;
+  $('#guest-balance').textContent = `${guest.points} points · worth ${money(guest.points * (state.settings ? state.settings.pointValueRupees : 1))}`;
   const visitForm = $('#visit-form');
   visitForm.elements.bill_amount.value = '';
-  note(visitForm.querySelector('[data-hint]'), `Every ${money(state.rules.rupeesPerPoint)} on the bill adds 1 point.`);
+  const settings = state.settings || {};
+  note(visitForm.querySelector('[data-hint]'), `Every ${money(settings.rupeesPerPoint)} on the bill adds 1 point.`);
   const redeemForm = $('#redeem-form');
   redeemForm.elements.points.value = '';
-  note(redeemForm.querySelector('[data-hint]'), `Minimum ${state.rules.minRedeemPoints}, in steps of ${state.rules.redeemStepPoints}. 1 point = ${money(state.rules.pointValueRupees)}.`);
+  note(redeemForm.querySelector('[data-hint]'), `Minimum ${settings.minRedeemPoints}, in steps of ${settings.redeemStepPoints}. 1 point = ${money(settings.pointValueRupees)}.`);
   const list = $('#event-list');
   list.replaceChildren();
   if (!events.length) list.append(el('li', '', 'No visits logged yet.'));
@@ -171,7 +214,9 @@ async function openGuest(mobile) {
 async function load() {
   const query = state.outlet ? `?outlet=${encodeURIComponent(state.outlet)}` : '';
   const data = await api(`/api/admin/loyalty${query}`);
-  state.rules = data.rules;
+  state.settings = data.settings;
+  state.overview = data.overview;
+  state.canEditDefault = data.canEditDefault;
   state.guests = data.guests;
   state.offers = data.offers;
   state.allowedOutlets = data.allowedOutlets;
@@ -184,6 +229,7 @@ async function load() {
   renderPills();
   renderGuestList();
   renderOffers();
+  renderSettings();
   const select = $('#add-guest-form').elements.outlet;
   select.replaceChildren(...state.allowedOutlets.map((name) => {
     const option = el('option', '', outletLabel(name));
@@ -311,6 +357,32 @@ $('#redeem-form').addEventListener('submit', async (event) => {
       el('strong', '', result.code),
       el('span', '', ` · ${result.redeemed} points = ${money(result.valueRupees)} off. Balance now ${result.guest.points}.`),
     );
+    await load();
+  } catch (error) {
+    note(target, error.message, true);
+  }
+});
+
+$('#settings-scope').addEventListener('change', (event) => {
+  state.settingsScope = event.target.value;
+  fillSettings(state.settingsScope);
+});
+
+$('#settings-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const target = form.querySelector('[data-note]');
+  note(target, '');
+  const payload = { scope: state.settingsScope };
+  for (const field of SETTING_FIELDS) payload[field] = form.elements[field].value;
+  try {
+    const saved = await api('/api/admin/loyalty/settings', { method: 'POST', body: JSON.stringify(payload) });
+    state.overview = saved.overview;
+    if (state.settingsScope === '') state.settings = saved.overview.default;
+    else state.settings = settingsForScope(state.settingsScope);
+    renderRules();
+    fillSettings(state.settingsScope);
+    note(target, 'Saved. The desk and every new WhatsApp offer now follow this.');
     await load();
   } catch (error) {
     note(target, error.message, true);

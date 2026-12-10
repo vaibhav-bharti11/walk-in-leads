@@ -8,7 +8,13 @@ import { normalizeMobile } from './feedback.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
-// The programme rules. Every number here can be changed with an environment variable.
+export const DEFAULT_SCOPE = '__default__';
+
+export const SETTING_FIELDS = ['rupeesPerPoint', 'pointValueRupees', 'minRedeemPoints', 'redeemStepPoints', 'expiryMonths', 'offerDiscount', 'offerDrink', 'offerMessage'];
+
+export const DEFAULT_OFFER_MESSAGE = 'Hi {name}, thank you for the feedback at {outlet}. As promised, your next visit comes with {discount} and {drink}. Show this message at the table and we will take care of it.';
+
+// The programme rules. These are only the starting point: the dashboard stores its own copy.
 export function loyaltyRules(env = process.env) {
   const num = (name, fallback) => {
     const value = Number(env[name]);
@@ -22,13 +28,45 @@ export function loyaltyRules(env = process.env) {
     expiryMonths: num('LOYALTY_EXPIRY_MONTHS', 12),
     offerDiscount: String(env.LOYALTY_OFFER_DISCOUNT || '10% off your bill'),
     offerDrink: String(env.LOYALTY_OFFER_DRINK || 'a complimentary drink'),
+    offerMessage: String(env.LOYALTY_OFFER_MESSAGE || DEFAULT_OFFER_MESSAGE),
   };
 }
 
-export function pointsForBill(billAmount, rules = loyaltyRules()) {
+export function pointsForBill(billAmount, settings = loyaltyRules()) {
   const bill = Number(billAmount);
   if (!Number.isFinite(bill) || bill <= 0) return 0;
-  return Math.floor(bill / rules.rupeesPerPoint);
+  return Math.floor(bill / settings.rupeesPerPoint);
+}
+
+// What the dashboard may change. Anything else is ignored.
+export function validateSettings(input, base = loyaltyRules()) {
+  const settings = { ...base };
+  const positive = (key, label, { min = 1, max = 100000, integer = false } = {}) => {
+    if (input[key] === undefined || input[key] === null || input[key] === '') return;
+    const value = Number(input[key]);
+    if (!Number.isFinite(value) || value < min || value > max) fail(`${label} must be between ${min} and ${max}.`);
+    if (integer && !Number.isInteger(value)) fail(`${label} must be a whole number.`);
+    settings[key] = value;
+  };
+  positive('rupeesPerPoint', 'Rupees per point', { min: 1, max: 100000 });
+  positive('pointValueRupees', 'Value of one point', { min: 1, max: 1000 });
+  positive('minRedeemPoints', 'Minimum redemption', { min: 1, max: 100000, integer: true });
+  positive('redeemStepPoints', 'Redemption step', { min: 1, max: 100000, integer: true });
+  positive('expiryMonths', 'Expiry in months', { min: 1, max: 120, integer: true });
+  const text = (key, label, max) => {
+    if (input[key] === undefined) return;
+    const value = String(input[key] ?? '').trim();
+    if (!value) fail(`${label} cannot be empty.`);
+    if (value.length > max) fail(`${label} must be under ${max} characters.`);
+    settings[key] = value;
+  };
+  text('offerDiscount', 'The discount line', 120);
+  text('offerDrink', 'The complimentary item line', 120);
+  text('offerMessage', 'The offer message', 600);
+  if (settings.minRedeemPoints % settings.redeemStepPoints !== 0) {
+    fail('The minimum redemption must be a multiple of the redemption step.');
+  }
+  return settings;
 }
 
 export function validateGuest(input) {
@@ -48,7 +86,7 @@ export function validateGuest(input) {
   return { name, mobile, birthday: birthday || null, outlet: outlet || null };
 }
 
-export function validateVisit(input, rules = loyaltyRules()) {
+export function validateVisit(input) {
   const mobile = normalizeMobile(input.mobile);
   if (!mobile) fail('Enter the guest mobile number.');
   const outlet = String(input.outlet || '').trim();
@@ -60,29 +98,41 @@ export function validateVisit(input, rules = loyaltyRules()) {
   return { mobile, outlet, bill_amount: billAmount, note };
 }
 
-export function validateRedemption(input, rules = loyaltyRules()) {
+export function validateRedemption(input, settings = loyaltyRules()) {
   const mobile = normalizeMobile(input.mobile);
   if (!mobile) fail('Enter the guest mobile number.');
   const outlet = String(input.outlet || '').trim();
   if (!OUTLETS.includes(outlet)) fail('Choose the outlet.');
   const points = Number(input.points);
   if (!Number.isInteger(points) || points <= 0) fail('Enter the points to redeem.');
-  if (points < rules.minRedeemPoints) fail(`The smallest redemption is ${rules.minRedeemPoints} points.`);
-  if (points % rules.redeemStepPoints !== 0) fail(`Redeem in steps of ${rules.redeemStepPoints} points.`);
+  if (points < settings.minRedeemPoints) fail(`The smallest redemption is ${settings.minRedeemPoints} points.`);
+  if (points % settings.redeemStepPoints !== 0) fail(`Redeem in steps of ${settings.redeemStepPoints} points.`);
   const note = String(input.note || '').trim().slice(0, 200);
   return { mobile, outlet, points, note };
 }
 
-// The WhatsApp message staff send by hand until a business number is available.
-export function offerMessage({ name, outlet }, rules = loyaltyRules()) {
-  const guest = name ? name.split(' ')[0] : 'there';
-  return `Hi ${guest}, thank you for the feedback at ${outlet}. As promised, your next visit comes with ${rules.offerDiscount} and ${rules.offerDrink}. Show this message at the table and we will take care of it.`;
+// Placeholders: {name} {outlet} {discount} {drink}.
+export function renderOfferMessage(template, { name, outlet, discount, drink }) {
+  const guest = name ? String(name).trim().split(/\s+/)[0] : 'there';
+  return String(template || DEFAULT_OFFER_MESSAGE)
+    .replaceAll('{name}', guest)
+    .replaceAll('{outlet}', outlet || 'us')
+    .replaceAll('{discount}', discount || '')
+    .replaceAll('{drink}', drink || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function offerMessage({ name, outlet }, settings = loyaltyRules()) {
+  return renderOfferMessage(settings.offerMessage, {
+    name, outlet, discount: settings.offerDiscount, drink: settings.offerDrink,
+  });
 }
 
 export function createLoyaltyStore({ databasePath, connectionString, env = process.env }) {
   const sqlite = connectionString ? null : new DatabaseSync(databasePath);
   const pool = connectionString ? new pg.Pool({ connectionString }) : null;
-  const rules = loyaltyRules(env);
+  const base = loyaltyRules(env);
   const schema = `
     CREATE TABLE IF NOT EXISTS loyalty_guests (
       id TEXT PRIMARY KEY,
@@ -118,6 +168,11 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
       created_at TEXT NOT NULL,
       sent_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS loyalty_settings (
+      scope TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS loyalty_events_guest_idx ON loyalty_events (guest_id);
     CREATE INDEX IF NOT EXISTS loyalty_events_outlet_idx ON loyalty_events (outlet);
     CREATE INDEX IF NOT EXISTS loyalty_offers_status_idx ON loyalty_offers (status);
@@ -129,11 +184,44 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     return pool ? (await pool.query(sql, args)).rows : sqlite.prepare(sql.replace(/\$\d+/g, '?')).all(...args);
   }
   const now = () => new Date().toISOString();
-  const expiryFrom = (from) => {
-    const date = new Date(from);
-    date.setMonth(date.getMonth() + rules.expiryMonths);
-    return date.toISOString();
-  };
+
+  async function storedSettings(scope) {
+    const rows = await q('SELECT payload FROM loyalty_settings WHERE scope = $1', [scope]);
+    if (!rows.length) return null;
+    try { return JSON.parse(rows[0].payload); } catch { return null; }
+  }
+
+  // Outlet settings win over the group default, which wins over the built-in starting point.
+  async function settingsFor(outlet) {
+    const shared = await storedSettings(DEFAULT_SCOPE);
+    const own = outlet ? await storedSettings(outlet) : null;
+    return { ...base, ...(shared || {}), ...(own || {}) };
+  }
+
+  // Only the fields the dashboard actually sets are stored, so an outlet row keeps inheriting the rest.
+  async function saveSettings(scope, input) {
+    const key = scope || DEFAULT_SCOPE;
+    if (key !== DEFAULT_SCOPE && !OUTLETS.includes(key)) fail('Choose an available outlet.');
+    const effective = await settingsFor(key === DEFAULT_SCOPE ? null : key);
+    const merged = validateSettings(input, effective);
+    const patch = { ...((await storedSettings(key)) || {}) };
+    for (const field of SETTING_FIELDS) {
+      if (input[field] !== undefined && input[field] !== null && input[field] !== '') patch[field] = merged[field];
+    }
+    await q(`INSERT INTO loyalty_settings (scope, payload, updated_at) VALUES ($1,$2,$3)
+      ON CONFLICT (scope) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+      [key, JSON.stringify(patch), now()]);
+    return { scope: key, settings: merged };
+  }
+
+  async function settingsOverview(outlets) {
+    const result = { default: await settingsFor(null), outlets: {} };
+    for (const outlet of outlets) {
+      const own = await storedSettings(outlet);
+      result.outlets[outlet] = { settings: await settingsFor(outlet), customised: Boolean(own) };
+    }
+    return result;
+  }
 
   // Expired points are simply not counted, so the oldest points are always the first to go.
   const balanceSql = `SELECT COALESCE(SUM(CASE WHEN points < 0 OR expires_at IS NULL OR expires_at > $1 THEN points ELSE 0 END), 0) AS balance
@@ -161,7 +249,7 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
       await q('UPDATE loyalty_guests SET name = $1, birthday = $2, outlet = $3, updated_at = $4 WHERE id = $5', [
         name || existing.name, birthday || existing.birthday || null, outlet || existing.outlet || null, at, existing.id,
       ]);
-      return (await byMobile(mobile));
+      return byMobile(mobile);
     }
     const id = randomUUID();
     await q('INSERT INTO loyalty_guests (id, mobile, name, birthday, outlet, source, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -178,40 +266,50 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
       guest: { ...guest, points: await balanceOf(guest.id), visits: await visitCount(guest.id) },
       events: events.map((event) => ({ ...event, points: Number(event.points), bill_amount: event.bill_amount === null ? null : Number(event.bill_amount) })),
       offers,
+      settings: await settingsFor(guest.outlet),
     };
   }
 
   async function logVisit(input, staffScope = 'staff') {
-    const data = validateVisit(input, rules);
+    const data = validateVisit(input);
     const guest = await byMobile(data.mobile);
     if (!guest) fail('That number is not in the loyalty list yet. Add the guest first.', 404);
+    const settings = await settingsFor(data.outlet);
     const at = now();
-    const points = pointsForBill(data.bill_amount, rules);
+    const points = pointsForBill(data.bill_amount, settings);
+    const expiry = new Date(at);
+    expiry.setMonth(expiry.getMonth() + settings.expiryMonths);
     await q('INSERT INTO loyalty_events (id, guest_id, outlet, kind, bill_amount, points, note, staff_scope, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-      [randomUUID(), guest.id, data.outlet, 'visit', data.bill_amount, points, data.note || null, staffScope, at, points > 0 ? expiryFrom(at) : null]);
-    return { guest: { ...guest, points: await balanceOf(guest.id), visits: await visitCount(guest.id) }, awarded: points };
+      [randomUUID(), guest.id, data.outlet, 'visit', data.bill_amount, points, data.note || null, staffScope, at, points > 0 ? expiry.toISOString() : null]);
+    return { guest: { ...guest, points: await balanceOf(guest.id), visits: await visitCount(guest.id) }, awarded: points, settings };
   }
 
   async function redeem(input, staffScope = 'staff') {
-    const data = validateRedemption(input, rules);
+    const data = validateVisit(input);
     const guest = await byMobile(data.mobile);
     if (!guest) fail('That number is not in the loyalty list yet.', 404);
+    const settings = await settingsFor(data.outlet);
+    const checked = validateRedemption(input, settings);
     const balance = await balanceOf(guest.id);
-    if (balance < data.points) fail(`That guest has ${balance} points, which is less than ${data.points}.`);
+    if (balance < checked.points) fail(`That guest has ${balance} points, which is less than ${checked.points}.`);
     const at = now();
     const code = `LV-${randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
-    const note = [data.note, `redeemed at ${data.outlet}`].filter(Boolean).join(' · ').slice(0, 200);
+    const note = [checked.note, `redeemed at ${checked.outlet}`].filter(Boolean).join(' · ').slice(0, 200);
     await q('INSERT INTO loyalty_events (id, guest_id, outlet, kind, bill_amount, points, code, note, staff_scope, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-      [randomUUID(), guest.id, data.outlet, 'redeem', null, -data.points, code, note, staffScope, at, null]);
-    return { guest: { ...guest, points: await balanceOf(guest.id), visits: await visitCount(guest.id) }, code, redeemed: data.points, valueRupees: data.points * rules.pointValueRupees };
+      [randomUUID(), guest.id, checked.outlet, 'redeem', null, -checked.points, code, note, staffScope, at, null]);
+    return {
+      guest: { ...guest, points: await balanceOf(guest.id), visits: await visitCount(guest.id) },
+      code, redeemed: checked.points, valueRupees: checked.points * settings.pointValueRupees, settings,
+    };
   }
 
   async function queueOffer({ guest, outlet }) {
     if (!guest) return null;
     const open = await q("SELECT id FROM loyalty_offers WHERE mobile = $1 AND status = 'pending' LIMIT 1", [guest.mobile]);
     if (open.length) return null;
+    const settings = await settingsFor(outlet || guest.outlet);
     const at = now();
-    const message = offerMessage({ name: guest.name, outlet: outlet || guest.outlet || 'us' }, rules);
+    const message = offerMessage({ name: guest.name, outlet: outlet || guest.outlet }, settings);
     const id = randomUUID();
     await q('INSERT INTO loyalty_offers (id, guest_id, mobile, name, outlet, message, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
       [id, guest.id, guest.mobile, guest.name, outlet || guest.outlet || null, message, 'pending', at]);
@@ -258,14 +356,21 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
       .sort((a, b) => String(b.last_visit || b.updated_at).localeCompare(String(a.last_visit || a.updated_at)));
   }
 
+  // Pending offers follow whatever the dashboard says now, so an edited offer applies to the queue too.
   async function pendingOffers(outlets) {
     const wanted = new Set(outlets);
     const rows = await q("SELECT * FROM loyalty_offers WHERE status = 'pending' ORDER BY created_at DESC LIMIT 500");
-    return rows.filter((row) => !row.outlet || wanted.has(row.outlet));
+    const filtered = rows.filter((row) => !row.outlet || wanted.has(row.outlet));
+    return Promise.all(filtered.map(async (row) => ({
+      ...row,
+      message: offerMessage({ name: row.name, outlet: row.outlet }, await settingsFor(row.outlet)),
+    })));
   }
 
   return {
-    rules,
+    settingsFor,
+    saveSettings,
+    settingsOverview,
     guestDetail,
     upsertGuest,
     logVisit,
