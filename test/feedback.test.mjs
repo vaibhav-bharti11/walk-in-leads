@@ -28,7 +28,7 @@ const post = (url, json, headers = {}) => fetch(url, { method: 'POST', headers: 
 test('scan page: high rating gets the Google review link, low rating gets nothing', async () => {
   const t = await start();
   try {
-    const guest = { name: 'Asha Rao', mobile: '9876543210' };
+    const guest = { name: 'Asha Rao', mobile: '9876543210', visited_before: 'yes' };
     const high = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, ...guest, request_id: randomUUID() })).json();
     assert.equal(high.askGoogleReview, true);
     assert.match(high.googleReviewUrl, /writereview/);
@@ -36,7 +36,8 @@ test('scan page: high rating gets the Google review link, low rating gets nothin
     assert.equal(four.askGoogleReview, true);
     const lowId = randomUUID();
     const low = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 3, comment: 'slow service', ...guest, request_id: lowId })).json();
-    assert.deepEqual(low, { ok: true, askGoogleReview: false });
+    assert.equal(low.ok, true);
+    assert.equal(low.askGoogleReview, false);
     const again = await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 3, comment: 'slow service', ...guest, request_id: lowId });
     assert.equal(again.status, 201);
     assert.equal((await post(`${t.base}/api/feedback`, { venue: 'nope', rating: 3, request_id: randomUUID() })).status, 400);
@@ -47,7 +48,7 @@ test('scan page: high rating gets the Google review link, low rating gets nothin
 test('admin sees only own outlet feedback', async () => {
   const t = await start();
   try {
-    const guest = { name: 'Asha Rao', mobile: '9876543210' };
+    const guest = { name: 'Asha Rao', mobile: '9876543210', visited_before: 'yes' };
     await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 2, ...guest, request_id: randomUUID() });
     await post(`${t.base}/api/feedback`, { venue: 'kampai', rating: 5, ...guest, request_id: randomUUID() });
     assert.equal((await fetch(`${t.base}/api/admin/feedback`)).status, 401);
@@ -114,7 +115,7 @@ test('WhatsApp bot is off by default: no webhook, no QR number', async () => {
 test('scan page: food and service ratings are stored and the lower average decides the review ask', async () => {
   const t = await start();
   try {
-    const guest = { name: 'Asha Rao', mobile: '9876543210' };
+    const guest = { name: 'Asha Rao', mobile: '9876543210', visited_before: 'yes' };
     const good = await (await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, service_rating: 5, ...guest, request_id: randomUUID() })).json();
     assert.equal(good.askGoogleReview, true);
     const mixed = await (await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, service_rating: 2, ...guest, request_id: randomUUID() })).json();
@@ -123,16 +124,58 @@ test('scan page: food and service ratings are stored and the lower average decid
   } finally { await t.close(); }
 });
 
-test('scan page: name and mobile number are required', async () => {
+test('scan page: name and visited-before are required, the number is optional', async () => {
   const t = await start();
   try {
-    const noName = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, mobile: '9876543210', request_id: randomUUID() })).json();
+    const noName = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, visited_before: 'no', request_id: randomUUID() })).json();
     assert.match(noName.error, /name/i);
-    const noMobile = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', request_id: randomUUID() })).json();
-    assert.match(noMobile.error, /mobile/i);
-    const badMobile = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', mobile: '12345', request_id: randomUUID() })).json();
+    const noVisit = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', request_id: randomUUID() })).json();
+    assert.match(noVisit.error, /visited/i);
+    const badMobile = await (await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', mobile: '12345', visited_before: 'yes', request_id: randomUUID() })).json();
     assert.match(badMobile.error, /mobile/i);
-    const ok = await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', mobile: '+91 98765 43210', request_id: randomUUID() });
+    const ok = await post(`${t.base}/api/feedback`, { venue: 'basque', rating: 5, name: 'Asha Rao', visited_before: 'yes', request_id: randomUUID() });
     assert.equal(ok.status, 201);
+    assert.equal(typeof (await ok.json()).id, 'string');
+  } finally { await t.close(); }
+});
+
+test('scan page: the visited-before answer is stored and the Embassy wording differs', async () => {
+  const t = await start();
+  try {
+    assert.equal((await (await fetch(`${t.base}/api/feedback-config?venue=basque`)).json()).visitedQuestion, 'Have you visited us before?');
+    assert.equal((await (await fetch(`${t.base}/api/feedback-config?venue=embassy-vk`)).json()).visitedQuestion, 'Have you visited us or any of our other outlets before?');
+    const config = await (await fetch(`${t.base}/api/feedback-config?venue=basque`)).json();
+    assert.equal(config.image, '/brands/basque-garden.jpg');
+    const login = await post(`${t.base}/api/admin/login`, { username: 'basque', password: 'basque pw' });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 5, service_rating: 4, name: 'Asha Rao', visited_before: 'yes', request_id: randomUUID() });
+    await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 3, service_rating: 3, name: 'Ravi Shah', visited_before: 'no', request_id: randomUUID() });
+    const data = await (await fetch(`${t.base}/api/admin/feedback`, { headers: { cookie } })).json();
+    assert.equal(data.total, 2);
+    assert.equal(data.byOutlet.Basque, 2);
+    assert.equal(data.feedback.filter((item) => item.visited_before === true).length, 1);
+    assert.equal(data.feedback.filter((item) => item.visited_before === false).length, 1);
+  } finally { await t.close(); }
+});
+
+test('discount opt-in: name, number and birthday are saved once and linked to the feedback', async () => {
+  const t = await start();
+  try {
+    const created = await (await post(`${t.base}/api/feedback`, { venue: 'basque', food_rating: 4, service_rating: 4, name: 'Asha Rao', visited_before: 'no', request_id: randomUUID() })).json();
+    assert.equal((await post(`${t.base}/api/feedback/incentive`, { id: created.id, name: 'Asha Rao', mobile: '12345', birthday: '1994-02-11' })).status, 400);
+    assert.equal((await post(`${t.base}/api/feedback/incentive`, { id: created.id, name: 'Asha Rao', mobile: '9876543210', birthday: '2999-02-11' })).status, 400);
+    assert.equal((await post(`${t.base}/api/feedback/incentive`, { id: 'nope', name: 'Asha Rao', mobile: '9876543210', birthday: '1994-02-11' })).status, 404);
+    const opted = await post(`${t.base}/api/feedback/incentive`, { id: created.id, name: 'Asha Rao', mobile: '+91 98765 43210', birthday: '1994-02-11' });
+    assert.equal(opted.status, 201);
+    const again = await post(`${t.base}/api/feedback/incentive`, { id: created.id, name: 'Asha Rao', mobile: '9876543210', birthday: '1994-02-11' });
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).alreadyOptedIn, true);
+    const login = await post(`${t.base}/api/admin/login`, { username: 'basque', password: 'basque pw' });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const data = await (await fetch(`${t.base}/api/admin/feedback`, { headers: { cookie } })).json();
+    const item = data.feedback[0];
+    assert.equal(item.mobile, '9876543210');
+    assert.equal(item.incentive.birthday, '1994-02-11');
+    assert.equal(item.incentive.opt_in, true);
   } finally { await t.close(); }
 });

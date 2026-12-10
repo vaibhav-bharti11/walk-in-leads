@@ -233,6 +233,26 @@ button, label, a { -webkit-tap-highlight-color: transparent; }
   gap: 16px;
 }
 
+/* Restaurant picker, Feedback QR and Staff sit together in the navbar. */
+.header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A soft scrim keeps the navbar readable once the page scrolls under it. */
+.guest-header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -16px -20px auto -20px;
+  height: calc(100% + 40px);
+  background: linear-gradient(180deg, rgba(10, 9, 8, 0.72), rgba(10, 9, 8, 0));
+  pointer-events: none;
+}
+
 .group-wordmark {
   display: inline-flex;
   align-items: center;
@@ -272,13 +292,15 @@ button, label, a { -webkit-tap-highlight-color: transparent; }
 }
 
 .outlet-picker {
-  min-height: 50px;
+  min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 8px 4px 14px;
-  border-radius: 18px;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 15px;
   color: #fff;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .outlet-picker > label {
@@ -293,20 +315,23 @@ button, label, a { -webkit-tap-highlight-color: transparent; }
   position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
 }
 
 .select-shell select {
-  min-width: 230px;
-  height: 40px;
-  padding: 0 36px 0 12px;
+  width: clamp(168px, 24vw, 250px);
+  min-width: 0;
+  height: 36px;
+  padding: 0 32px 0 10px;
   color: #fff;
   appearance: none;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 12px;
   outline: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -580,36 +605,30 @@ input:focus,
 .privacy-note svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 
 .staff-portal-link {
-  position: fixed;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(14px, env(safe-area-inset-bottom));
-  z-index: 50;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 13px;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 11px;
+  height: 36px;
+  padding: 0 12px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-decoration: none;
   text-transform: uppercase;
-  background: rgba(18, 16, 15, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 20px;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  border-radius: 12px;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
 }
 
-.staff-portal-link--left { right: auto; left: max(18px, env(safe-area-inset-left)); }
+.staff-portal-link[hidden] { display: none; }
+.staff-portal-link__short { display: none; }
 
 .staff-portal-link:hover {
   color: #ffffff;
-  background: rgba(18, 16, 15, 0.85);
+  background: rgba(18, 16, 15, 0.7);
   border-color: rgba(255, 255, 255, 0.35);
-  transform: translateY(-1px);
 }
 
 /* ==========================================================================
@@ -1444,10 +1463,16 @@ input:focus,
   }
 
   .group-title { display: none; }
-  .outlet-picker { flex: 1; padding-left: 8px; }
+  .header-actions { flex: 1 1 auto; gap: 5px; }
+  .outlet-picker { flex: 1 1 auto; padding: 3px 3px 3px 7px; border-radius: 12px; }
   .outlet-picker > label { display: none; }
-  .select-shell { width: 100%; }
-  .select-shell select { width: 100%; min-width: 0; font-size: 13px; }
+  .select-shell { flex: 1 1 auto; }
+  .select-shell select { width: 100%; min-width: 0; height: 32px; padding: 0 22px 0 7px; font-size: 11.5px; }
+  .select-shell svg { right: 5px; width: 13px; height: 13px; }
+  .staff-portal-link { height: 32px; padding: 0 9px; font-size: 9.5px; letter-spacing: 0.01em; gap: 4px; border-radius: 10px; }
+  .staff-portal-link svg { width: 11px; height: 11px; }
+  .staff-portal-link__full { display: none; }
+  .staff-portal-link__short { display: inline; }
 
   .guest-card {
     min-height: 100dvh;
@@ -1473,4 +1498,29 @@ input:focus,
   .guest-card__content { padding-inline: 16px; }
   .kampai-name { font-size: 18px; letter-spacing: 0.35em; }
   .brand-mark--embassy strong { font-size: 34px; }
+}
+
+/* Guest feedback: outlet grouping and the facts line for each response. */
+.feedback-outlet-heading {
+  margin: 18px 0 2px;
+  color: var(--brass);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.feedback-outlet-heading:first-child { margin-top: 4px; }
+.feedback-facts {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) 1fr;
+  gap: 4px 14px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+.feedback-facts dt { color: var(--muted-light); }
+.feedback-facts dd { margin: 0; color: var(--ink-light); }
+
+/* On phones the crest steps aside so the restaurant picker has the full width it needs. */
+@media (max-width: 430px) {
+  .group-crest { display: none; }
 }

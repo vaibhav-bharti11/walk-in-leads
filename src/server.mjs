@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, customerGroups } from './domain.mjs';
-import { syncLeadToGoogleSheets } from './sheets.mjs';
+import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
-import { createFeedbackStore, guestOutcome } from './feedback.mjs';
+import { createFeedbackStore, guestOutcome, validateIncentive, visitedQuestion } from './feedback.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -171,6 +171,7 @@ export function createApp({
   googlePrivateKey = process.env.GOOGLE_PRIVATE_KEY,
   googleSheetName = process.env.GOOGLE_SHEET_NAME || 'Sheet1',
   googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL,
+  feedbackSheetName = process.env.FEEDBACK_SHEET_NAME || 'Feedback opt-ins',
   dashboardToken = process.env.DASHBOARD_INTEGRATION_TOKEN,
   whatsappSend = createWhatsAppSender(),
   whatsappAppSecret = process.env.WHATSAPP_APP_SECRET,
@@ -214,6 +215,30 @@ export function createApp({
     return session.scope === 'all' ? leads : leads.filter((lead) => allowedOutlets.includes(lead.outlet));
   }
 
+  // One row per discount opt-in, in its own tab of the same spreadsheet.
+  async function syncFeedbackOptIn(record) {
+    if (!googleSheetId || !googleServiceAccountEmail || !googlePrivateKey) {
+      console.error('Feedback opt-in not written to Google Sheets: Google Sheets API is not configured.');
+      return 'not_configured';
+    }
+    try {
+      await ensureSheetTab({ spreadsheetId: googleSheetId, sheetName: feedbackSheetName, clientEmail: googleServiceAccountEmail, privateKey: googlePrivateKey });
+      await appendToGoogleSheet({
+        spreadsheetId: googleSheetId,
+        sheetName: feedbackSheetName,
+        clientEmail: googleServiceAccountEmail,
+        privateKey: googlePrivateKey,
+        headers: FEEDBACK_OPTIN_HEADERS,
+        headerCheck: shouldWriteFeedbackHeaders,
+        rows: [feedbackOptInToSheetRow(record)],
+      });
+      return 'synced';
+    } catch (error) {
+      console.error('Feedback opt-in Google Sheets sync failed:', error.message);
+      return 'failed';
+    }
+  }
+
   async function handler(request, response) {
     const url = new URL(request.url, 'http://localhost');
     response.setHeader('content-security-policy', "default-src 'self'; base-uri 'none'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'");
@@ -240,13 +265,35 @@ export function createApp({
       if (url.pathname === '/api/feedback-config' && request.method === 'GET') {
         const venue = url.searchParams.get('venue') || '';
         if (!Object.hasOwn(VENUES, venue)) return json(response, 404, { error: 'Restaurant not found.' });
-        return json(response, 200, { venue, name: VENUES[venue].name, whatsappNumber: whatsappEnabled ? (String(feedbackEnv.WHATSAPP_DISPLAY_NUMBER || '').replace(/\D/g, '') || null) : null });
+        return json(response, 200, {
+          venue,
+          name: VENUES[venue].name,
+          image: `/brands/${VENUES[venue].image}`,
+          visitedQuestion: visitedQuestion(venue),
+          whatsappNumber: whatsappEnabled ? (String(feedbackEnv.WHATSAPP_DISPLAY_NUMBER || '').replace(/\D/g, '') || null) : null,
+        });
       }
       if (url.pathname === '/api/feedback' && request.method === 'POST') {
         if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
         const input = await readJson(request);
         const record = await feedback.submitForm(input, input.source);
-        return json(response, 201, { ok: true, ...guestOutcome(record, feedbackEnv) });
+        return json(response, 201, { ok: true, id: record.id, ...guestOutcome(record, feedbackEnv) });
+      }
+      if (url.pathname === '/api/feedback/incentive' && request.method === 'POST') {
+        if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
+        const input = await readJson(request);
+        const record = await feedback.get(String(input.id || ''));
+        if (!record || record.channel === 'whatsapp-seen') return json(response, 404, { error: 'Feedback not found.' });
+        if (record.incentive?.opt_in) return json(response, 200, { ok: true, alreadyOptedIn: true, sheet: record.incentive.sheet || null });
+        const data = validateIncentive(input);
+        record.incentive = { opt_in: true, ...data, at: new Date().toISOString(), sheet: 'pending' };
+        // The guest's name and number now link the feedback to a person in the CRM.
+        record.name = data.name;
+        record.mobile = data.mobile;
+        await feedback.save(record);
+        record.incentive.sheet = await syncFeedbackOptIn(record);
+        await feedback.save(record);
+        return json(response, 201, { ok: true, sheet: record.incentive.sheet });
       }
       if (url.pathname === '/api/whatsapp/webhook') {
         if (!whatsappEnabled) return empty(response, 404);
@@ -274,7 +321,9 @@ export function createApp({
         if (outlet && !allowed.includes(outlet)) return json(response, 403, { error: 'This login cannot access that outlet.' });
         const items = await feedback.list(outlet ? [outlet] : allowed);
         const average = items.length ? Math.round(items.reduce((sum, item) => sum + item.rating, 0) / items.length * 10) / 10 : null;
-        return json(response, 200, { total: items.length, average, feedback: items, allowedOutlets: allowed });
+        const byOutlet = Object.fromEntries(allowed.map((name) => [name, 0]));
+        for (const item of items) byOutlet[item.outlet] = (byOutlet[item.outlet] || 0) + 1;
+        return json(response, 200, { total: items.length, average, byOutlet, feedback: items, allowedOutlets: allowed });
       }
       if (url.pathname === '/api/reservation-venues' && request.method === 'GET') return json(response,200,{ venues: VENUES });
       if (url.pathname === '/api/reservations' && request.method === 'POST') {

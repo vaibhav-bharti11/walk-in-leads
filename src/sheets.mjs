@@ -87,10 +87,14 @@ export async function appendToGoogleSheet({
   clientEmail,
   privateKey,
   rows,
+  headers = SHEET_HEADERS,
+  headerCheck = shouldWriteSheetHeaders,
 }) {
   const token = await getGoogleServiceAccountToken({ clientEmail, privateKey });
-  const range = `${sheetName}!A:I`;
-  const headerRange = `${sheetName}!A1:I1`;
+  const tab = `'${String(sheetName).replace(/'/g, "''")}'`;
+  const lastColumn = String.fromCharCode(64 + Math.min(headers.length, 26));
+  const range = `${tab}!A:${lastColumn}`;
+  const headerRange = `${tab}!A1:${lastColumn}1`;
   const headerBaseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
     spreadsheetId
   )}/values/${encodeURIComponent(headerRange)}`;
@@ -102,14 +106,14 @@ export async function appendToGoogleSheet({
     throw new Error(`Google Sheets header check failed (${headerReadResponse.status}): ${errText}`);
   }
   const headerData = await headerReadResponse.json();
-  if (shouldWriteSheetHeaders(headerData.values?.[0] || [])) {
+  if (headerCheck(headerData.values?.[0] || [])) {
     const headerResponse = await fetch(`${headerBaseUrl}?valueInputOption=${SHEET_VALUE_INPUT_OPTION}`, {
       method: 'PUT',
       headers: {
         Authorization: `Bearer ${token}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ range: headerRange, majorDimension: 'ROWS', values: [SHEET_HEADERS] }),
+      body: JSON.stringify({ range: headerRange, majorDimension: 'ROWS', values: [headers] }),
     });
     if (!headerResponse.ok) {
       const errText = await headerResponse.text();
@@ -139,6 +143,47 @@ export async function appendToGoogleSheet({
   }
 
   return response.json();
+}
+
+/**
+ * Create the tab when the spreadsheet does not have it yet, so the first opt-in can be appended.
+ */
+export async function ensureSheetTab({ spreadsheetId, sheetName, clientEmail, privateKey }) {
+  const token = await getGoogleServiceAccountToken({ clientEmail, privateKey });
+  const metaUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`;
+  const meta = await fetch(metaUrl, { headers: { Authorization: `Bearer ${token}` } });
+  if (!meta.ok) {
+    const errText = await meta.text();
+    throw new Error(`Google Sheets read failed (${meta.status}): ${errText}`);
+  }
+  const titles = ((await meta.json()).sheets || []).map((sheet) => sheet.properties?.title);
+  if (titles.includes(sheetName)) return { created: false };
+  const response = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: sheetName } } }] }),
+    }
+  );
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Google Sheets tab creation failed (${response.status}): ${errText}`);
+  }
+  return { created: true };
+}
+
+export const FEEDBACK_OPTIN_HEADERS = Object.freeze(['Name', 'Mobile', 'Birthday', 'Outlet', 'Rating', 'Feedback date', 'Opted in']);
+
+// One new row for every guest who takes the discount opt-in.
+export function feedbackOptInToSheetRow(record) {
+  const incentive = record.incentive || {};
+  return [incentive.name || record.name, incentive.mobile || record.mobile, incentive.birthday, record.outlet, record.rating,
+    record.created_at, incentive.at || new Date().toISOString()];
+}
+
+export function shouldWriteFeedbackHeaders(firstRow = []) {
+  return firstRow.length === 0;
 }
 
 /**

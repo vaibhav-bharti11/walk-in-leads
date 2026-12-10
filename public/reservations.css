@@ -26,3 +26,23 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important}.seating-options label:hover span,.reserve-action:hover{transform:none}}
 
 .rating-options{grid-template-columns:repeat(5,1fr)}.qr-panel{text-align:center}.qr-panel .booking-header{justify-content:center}.qr-image{display:block;width:min(280px,100%);height:auto;margin:22px auto 10px;border:1px solid var(--line);border-radius:14px;background:#fff}.field-error{min-height:1.2em;margin:8px 0 0;color:#a3261d;font-size:.78rem}
+
+/* Guest feedback page: the outlet's own restaurant photo, softened so the form stays easy to read. */
+.feedback-page{--venue-photo:none}
+.feedback-page[data-venue="basque"]{--venue-photo:url("/brands/basque-garden.jpg")}
+.feedback-page[data-venue="kampai"]{--venue-photo:url("/brands/kampai-google.jpg")}
+.feedback-page[data-venue="embassy-vk"]{--venue-photo:url("/brands/embassy-vk.jpg")}
+.feedback-page[data-venue="embassy-elan"]{--venue-photo:url("/brands/embassy-elan.jpg")}
+.feedback-page .reservation-stage{position:relative;isolation:isolate}
+.feedback-page .reservation-stage::before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(180deg,rgba(251,248,240,.62),rgba(251,248,240,.82)),var(--venue-photo) center/cover no-repeat}
+.feedback-page .booking-panel{position:relative;z-index:1}
+.feedback-page .binary-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.feedback-page .binary-options button{min-height:58px}
+.feedback-page .binary-options b{font-size:1rem}
+.incentive-block{margin-top:28px;padding-top:24px;border-top:1px solid var(--line)}
+.incentive-block h2{max-width:none;margin:0 0 10px;font-size:2rem}
+.incentive-question{margin:0 0 16px;font-size:.95rem;line-height:1.45}
+.incentive-actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:6px}
+.incentive-block .booking-form{margin-top:18px;display:grid;gap:16px}
+.incentive-block .booking-form[hidden]{display:none}
+.incentive-block #incentive-result p{margin:14px 0 0;color:var(--muted);font-size:.88rem;line-height:1.5}
