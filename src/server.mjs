@@ -524,14 +524,24 @@ export function createApp({
             .slice(0, 12)
             .map(({ id, name, outlet, pax, date, time, status, notes }) => ({ id, name, outlet, pax, date, time, status, notes }));
         }
+        // The programme is a third place a number can be registered: a guest added at the desk, or
+        // enrolled from a feedback opt-in, may have no walk-in and no booking at all.
+        let programme = null;
+        if (mobile && loyalty) {
+          const detail = await loyalty.guestDetail(mobile).catch(() => null);
+          if (detail?.guest) {
+            programme = { name: detail.guest.name, enrolled_at: detail.guest.created_at, outlet: detail.guest.outlet || null };
+          }
+        }
         const visible = authorised || hasMobile;
         return json(response, 200, {
           customers: visible ? customers : customers.map((customer) => ({
             name: customer.name, masked_mobile: `••••••${customer.mobile.slice(-4)}`,
           })),
-          // Bookings are only ever returned to the caller who supplied that number.
+          // Bookings and programme membership are only returned to the caller who supplied that number.
           reservations: visible ? bookings : [],
-          known_name: customers[0]?.name || bookings[0]?.name || null,
+          loyalty: visible ? programme : null,
+          known_name: customers[0]?.name || bookings[0]?.name || programme?.name || null,
           searched: 'every outlet',
         });
       }

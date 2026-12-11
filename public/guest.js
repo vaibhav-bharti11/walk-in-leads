@@ -298,6 +298,7 @@ async function lookupCustomer() {
     const payload = await customerResponse.json();
     const customers = payload.customers || [];
     const bookings = payload.reservations || [];
+    const programme = payload.loyalty || null;
     if (version !== lookupVersion || checkInView.hidden || submitButton.classList.contains('is-loading')) return;
     customerMatches.replaceChildren();
 
@@ -309,6 +310,7 @@ async function lookupCustomer() {
       visits: customer.visits || [],
       outlets: customer.outlets || [],
       bookings: bookings.filter((booking) => !booking.mobile || booking.mobile === customer.mobile),
+      programme,
     }));
     if (!cards.length && bookings.length) {
       cards.push({
@@ -317,6 +319,17 @@ async function lookupCustomer() {
         visits: [],
         outlets: [...new Set(bookings.map((booking) => booking.outlet))],
         bookings,
+        programme,
+      });
+    }
+    if (!cards.length && programme) {
+      cards.push({
+        name: programme.name,
+        mobile: mobileDigits(),
+        visits: [],
+        outlets: programme.outlet ? [programme.outlet] : [],
+        bookings: [],
+        programme,
       });
     }
     checkedCustomer = cards[0] ? { mobile: cards[0].mobile, visits: cards[0].visits } : null;
@@ -353,10 +366,19 @@ async function lookupCustomer() {
         item.textContent = `${booking.outlet} · ${when} · ${booking.time} · ${booking.pax} guests · ${String(booking.status || '').toUpperCase()}`;
         list.append(item);
       }
+      if (card.programme) {
+        const item = document.createElement('li');
+        const since = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(card.programme.enrolled_at));
+        item.textContent = `In the loyalty programme since ${since}`;
+        list.append(item);
+      }
       const source = document.createElement('p');
       source.className = 'customer-match-source';
-      source.textContent = card.visits.length && card.bookings.length ? 'Guest ledger and reservations'
-        : card.bookings.length ? 'Reservations' : 'Guest ledger';
+      const places = [];
+      if (card.visits.length) places.push('Guest ledger');
+      if (card.bookings.length) places.push('Reservations');
+      if (card.programme) places.push('Loyalty programme');
+      source.textContent = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places.at(-1)}` : places[0] || 'Guest ledger';
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'primary-action liquid-button';
