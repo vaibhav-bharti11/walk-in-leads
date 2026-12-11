@@ -367,6 +367,59 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     })));
   }
 
+  // One row per guest for the Google Sheet: balances, visits, last visit, opt-in and offer state.
+  async function sheetRows({ mobile } = {}) {
+    const at = now();
+    const guests = mobile
+      ? await q('SELECT * FROM loyalty_guests WHERE mobile = $1', [mobile])
+      : await q('SELECT * FROM loyalty_guests ORDER BY created_at ASC LIMIT 5000');
+    if (!guests.length) return [];
+    const events = await q('SELECT guest_id, outlet, kind, bill_amount, points, created_at, expires_at FROM loyalty_events ORDER BY created_at ASC');
+    const offers = await q('SELECT mobile, status, created_at, sent_at FROM loyalty_offers ORDER BY created_at ASC');
+    const byGuest = new Map();
+    for (const event of events) {
+      if (!byGuest.has(event.guest_id)) byGuest.set(event.guest_id, { balance: 0, visits: 0, lastVisit: null, outlets: new Set() });
+      const entry = byGuest.get(event.guest_id);
+      const points = Number(event.points);
+      const expired = event.expires_at && event.expires_at <= at && points > 0;
+      if (!expired) entry.balance += points;
+      if (event.kind === 'visit') {
+        entry.visits += 1;
+        if (!entry.lastVisit || String(event.created_at) > String(entry.lastVisit.created_at)) entry.lastVisit = event;
+      }
+      if (event.outlet) entry.outlets.add(event.outlet);
+    }
+    const offerByMobile = new Map();
+    for (const offer of offers) {
+      const entry = offerByMobile.get(offer.mobile) || { latest: null, pending: false };
+      if (!entry.latest || String(offer.created_at) >= String(entry.latest.created_at)) entry.latest = offer;
+      if (offer.status === 'pending') entry.pending = true;
+      offerByMobile.set(offer.mobile, entry);
+    }
+    return Promise.all(guests.map(async (guest) => {
+      const entry = byGuest.get(guest.id) || { balance: 0, visits: 0, lastVisit: null, outlets: new Set() };
+      const outlets = [...entry.outlets];
+      if (guest.outlet && !outlets.includes(guest.outlet)) outlets.unshift(guest.outlet);
+      const offer = offerByMobile.get(guest.mobile) || { latest: null, pending: false };
+      const settings = await settingsFor(guest.outlet || outlets[0] || null);
+      return {
+        name: guest.name,
+        mobile: guest.mobile,
+        birthday: guest.birthday || '',
+        outlets,
+        visits: entry.visits,
+        points: entry.balance,
+        pointValueRupees: settings.pointValueRupees,
+        last_visit_at: entry.lastVisit ? entry.lastVisit.created_at : '',
+        last_visit_amount: entry.lastVisit && entry.lastVisit.bill_amount !== null ? Number(entry.lastVisit.bill_amount) : '',
+        opted_in_at: guest.created_at,
+        offer_status: offer.latest ? offer.latest.status : 'none',
+        offer_sent_at: offer.latest && offer.latest.sent_at ? offer.latest.sent_at : '',
+        due_offer: offer.pending,
+      };
+    }));
+  }
+
   return {
     settingsFor,
     saveSettings,
@@ -379,6 +432,7 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     markOfferSent,
     listGuests,
     pendingOffers,
+    sheetRows,
     async close() { await ready; if (pool) await pool.end(); else sqlite.close(); },
   };
 }

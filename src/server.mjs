@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, customerGroups } from './domain.mjs';
-import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets } from './sheets.mjs';
+import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, LOYALTY_SHEET_DEFAULT_NAME, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets, syncLoyaltyRows } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
 import { createFeedbackStore, guestOutcome, normalizeMobile, validateIncentive, visitedQuestion } from './feedback.mjs';
 import { createLoyaltyStore } from './loyalty.mjs';
@@ -175,6 +175,7 @@ export function createApp({
   googleSheetName = process.env.GOOGLE_SHEET_NAME || 'Sheet1',
   googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL,
   feedbackSheetName = process.env.FEEDBACK_SHEET_NAME || 'Feedback opt-ins',
+  loyaltySheetName = process.env.LOYALTY_SHEET_NAME || LOYALTY_SHEET_DEFAULT_NAME,
   dashboardToken = process.env.DASHBOARD_INTEGRATION_TOKEN,
   whatsappSend = createWhatsAppSender(),
   whatsappAppSecret = process.env.WHATSAPP_APP_SECRET,
@@ -243,6 +244,35 @@ export function createApp({
     }
   }
 
+  // The loyalty tab mirrors the guest records: one row per guest, updated in place by mobile number.
+  async function syncLoyaltySheet(rows) {
+    if (!googleSheetId || !googleServiceAccountEmail || !googlePrivateKey) {
+      console.error('Loyalty sheet not written: Google Sheets API is not configured.');
+      return 'not_configured';
+    }
+    try {
+      const result = await syncLoyaltyRows({
+        spreadsheetId: googleSheetId,
+        sheetName: loyaltySheetName,
+        clientEmail: googleServiceAccountEmail,
+        privateKey: googlePrivateKey,
+        guests: rows,
+      });
+      return { ...result, status: 'synced' };
+    } catch (error) {
+      console.error('Loyalty sheet sync failed:', error.message);
+      return { status: 'failed' };
+    }
+  }
+
+  // Called after a visit, redemption, enrolment or offer update so the sheet follows the app.
+  function queueLoyaltySheet(mobile) {
+    if (!loyalty) return;
+    loyalty.sheetRows({ mobile })
+      .then((rows) => syncLoyaltySheet(rows))
+      .catch((error) => console.error('Loyalty sheet sync failed:', error.message));
+  }
+
   async function handler(request, response) {
     const url = new URL(request.url, 'http://localhost');
     response.setHeader('content-security-policy', "default-src 'self'; base-uri 'none'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'");
@@ -307,6 +337,7 @@ export function createApp({
           try {
             const guest = await loyalty.upsertGuest({ name: data.name, mobile: data.mobile, birthday: data.birthday, outlet: record.outlet, source: 'feedback' });
             await loyalty.queueOffer({ guest, outlet: record.outlet });
+            queueLoyaltySheet(data.mobile);
             enrolled = true;
           } catch (error) {
             console.error('Loyalty enrolment failed:', error.message);
@@ -457,8 +488,18 @@ export function createApp({
             settings: await loyalty.settingsFor(outlet || null),
             overview: await loyalty.settingsOverview(allowed),
             canEditDefault: session.scope === 'all',
+            sheet: { name: loyaltySheetName, configured: Boolean(googleSheetId && googleServiceAccountEmail && googlePrivateKey) },
             guests, offers, allowedOutlets: allowed, outlet,
           });
+        }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/sheet') {
+          if (session.scope !== 'all') return json(response, 403, { error: 'Only the group login can refresh the loyalty sheet.' });
+          const result = await syncLoyaltySheet(await loyalty.sheetRows());
+          if (result === 'not_configured') {
+            return json(response, 400, { error: 'Google Sheets is not configured on this server, so the loyalty tab cannot be written.' });
+          }
+          if (result.status === 'failed') return json(response, 502, { error: 'Google Sheets refused the loyalty sync. Check the service account has edit access to the spreadsheet.' });
+          return json(response, 200, { ok: true, updated: result.updated, appended: result.appended, sheet: loyaltySheetName });
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/settings') {
           const input = await readJson(request);
@@ -489,22 +530,28 @@ export function createApp({
           const input = await readJson(request);
           const outlet = pickOutlet(input.outlet);
           const guest = await loyalty.upsertGuest({ ...input, outlet: outlet || allowed[0], source: 'staff' });
+          queueLoyaltySheet(guest.mobile);
           return json(response, 201, await loyalty.guestDetail(guest.mobile));
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/visit') {
           const input = await readJson(request);
           pickOutlet(input.outlet);
-          return json(response, 201, await loyalty.logVisit(input, session.scope));
+          const visit = await loyalty.logVisit(input, session.scope);
+          queueLoyaltySheet(visit.guest.mobile);
+          return json(response, 201, visit);
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/redeem') {
           const input = await readJson(request);
           pickOutlet(input.outlet);
-          return json(response, 201, await loyalty.redeem(input, session.scope));
+          const redeemed = await loyalty.redeem(input, session.scope);
+          queueLoyaltySheet(redeemed.guest.mobile);
+          return json(response, 201, redeemed);
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/offer') {
           const input = await readJson(request);
           const offer = await loyalty.markOfferSent(String(input.id || ''));
           if (!offer) return json(response, 404, { error: 'Offer not found.' });
+          queueLoyaltySheet(offer.mobile);
           return json(response, 200, { offer });
         }
         return json(response, 404, { error: 'Not found.' });

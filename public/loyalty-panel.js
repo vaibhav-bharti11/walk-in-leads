@@ -47,6 +47,16 @@ function outletLabel(name) {
   return name.replace('Embassy — ', 'Embassy ');
 }
 
+function renderSheet() {
+  const note = $('#sheet-note');
+  const button = $('#sheet-sync');
+  if (!note || !state.sheet) return;
+  note.textContent = state.sheet.configured
+    ? `Loyalty sheet: the "${state.sheet.name}" tab in the group spreadsheet, one row per guest, updated whenever a visit, redemption or offer changes.`
+    : 'Loyalty sheet: Google Sheets is not set up on this server, so the tab cannot be written yet.';
+  if (button) button.hidden = !state.canEditDefault || !state.sheet.configured;
+}
+
 function renderRules() {
   const settings = state.settings;
   if (!settings) return;
@@ -206,6 +216,7 @@ async function load() {
   state.settings = data.settings;
   state.overview = data.overview;
   state.canEditDefault = data.canEditDefault;
+  state.sheet = data.sheet;
   state.guests = data.guests;
   state.offers = data.offers;
   state.allowedOutlets = data.allowedOutlets;
@@ -219,6 +230,7 @@ async function load() {
   renderGuestList();
   renderOffers();
   renderSettings();
+  renderSheet();
   const select = $('#add-guest-form').elements.outlet;
   select.replaceChildren(...state.allowedOutlets.map((name) => {
     const option = el('option', '', outletLabel(name));
@@ -323,6 +335,23 @@ $('#redeem-form').addEventListener('submit', async (event) => {
     note(target, error.message, true);
   }
 });
+
+const sheetButton = $('#sheet-sync');
+if (sheetButton) {
+  sheetButton.addEventListener('click', async () => {
+    const status = $('#sheet-status');
+    sheetButton.disabled = true;
+    note(status, 'Writing the loyalty sheet…');
+    try {
+      const result = await api('/api/admin/loyalty/sheet', { method: 'POST', body: JSON.stringify({}) });
+      note(status, `Sheet updated: ${result.updated} rows refreshed, ${result.appended} new guests added.`);
+    } catch (error) {
+      note(status, error.message, true);
+    } finally {
+      sheetButton.disabled = false;
+    }
+  });
+}
 
 $('#settings-scope').addEventListener('change', (event) => {
   state.settingsScope = event.target.value;

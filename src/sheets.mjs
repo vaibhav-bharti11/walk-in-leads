@@ -246,3 +246,119 @@ export async function syncLeadToGoogleSheets({
 
   return { success: false, notConfigured: true };
 }
+
+export const LOYALTY_SHEET_DEFAULT_NAME = 'Loyalty';
+export const LOYALTY_HEADERS = Object.freeze([
+  'Name', 'Mobile', 'Birthday', 'Outlets visited', 'Visits', 'Points balance', 'Points value (INR)',
+  'Last visit date', 'Last visit amount', 'Opted in', 'Offer status', 'Offer sent', 'Due an offer', 'Updated',
+]);
+
+export function loyaltyToSheetRow(guest) {
+  return [
+    guest.name,
+    guest.mobile,
+    guest.birthday || '',
+    (guest.outlets || []).join(', '),
+    guest.visits || 0,
+    guest.points || 0,
+    (guest.points || 0) * (guest.pointValueRupees || 1),
+    guest.last_visit_at || '',
+    guest.last_visit_amount === null || guest.last_visit_amount === undefined ? '' : guest.last_visit_amount,
+    guest.opted_in_at || '',
+    guest.offer_status || 'none',
+    guest.offer_sent_at || '',
+    guest.due_offer ? 'Yes' : 'No',
+    new Date().toISOString(),
+  ];
+}
+
+export function shouldWriteLoyaltyHeaders(firstRow = []) {
+  return firstRow.length === 0 || firstRow[0] === 'Name';
+}
+
+function columnLetter(count) {
+  let letters = '';
+  let n = count;
+  while (n > 0) {
+    const remainder = (n - 1) % 26;
+    letters = String.fromCharCode(65 + remainder) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters;
+}
+
+/**
+ * Write the loyalty tab: existing guests are updated in place by mobile number, new guests are appended.
+ * Only the named tab is touched, so the sheet's other tabs are never overwritten.
+ */
+export async function syncLoyaltyRows({
+  spreadsheetId,
+  sheetName = LOYALTY_SHEET_DEFAULT_NAME,
+  clientEmail,
+  privateKey,
+  token,
+  guests = [],
+  headers = LOYALTY_HEADERS,
+}) {
+  if (!guests.length) return { updated: 0, appended: 0 };
+  const accessToken = token || await getGoogleServiceAccountToken({ clientEmail, privateKey });
+  const tab = `'${String(sheetName).replace(/'/g, "''")}'`;
+  const lastColumn = columnLetter(headers.length);
+  const auth = { Authorization: `Bearer ${accessToken}` };
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`;
+
+  // Header row: write it only when the tab is empty or already ours.
+  const headerRange = `${tab}!A1:${lastColumn}1`;
+  const headerRead = await fetch(`${base}/values/${encodeURIComponent(headerRange)}`, { headers: auth });
+  if (!headerRead.ok) throw new Error(`Google Sheets header check failed (${headerRead.status}): ${await headerRead.text()}`);
+  const headerValues = (await headerRead.json()).values?.[0] || [];
+  if (shouldWriteLoyaltyHeaders(headerValues)) {
+    const response = await fetch(`${base}/values/${encodeURIComponent(headerRange)}?valueInputOption=${SHEET_VALUE_INPUT_OPTION}`, {
+      method: 'PUT',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ range: headerRange, majorDimension: 'ROWS', values: [headers] }),
+    });
+    if (!response.ok) throw new Error(`Google Sheets header update failed (${response.status}): ${await response.text()}`);
+  }
+
+  // Which mobile numbers already have a row, so we update instead of duplicating.
+  const mobileRange = `${tab}!B2:B`;
+  const mobileRead = await fetch(`${base}/values/${encodeURIComponent(mobileRange)}`, { headers: auth });
+  if (!mobileRead.ok) throw new Error(`Google Sheets read failed (${mobileRead.status}): ${await mobileRead.text()}`);
+  const existing = (await mobileRead.json()).values || [];
+  const rowByMobile = new Map();
+  existing.forEach((cells, index) => {
+    const mobile = String(cells?.[0] || '').trim();
+    if (mobile) rowByMobile.set(mobile, index + 2);
+  });
+
+  const updates = [];
+  const appends = [];
+  for (const guest of guests) {
+    const row = loyaltyToSheetRow(guest);
+    const rowNumber = rowByMobile.get(String(guest.mobile));
+    if (rowNumber) updates.push({ range: `${tab}!A${rowNumber}:${lastColumn}${rowNumber}`, values: [row] });
+    else appends.push(row);
+  }
+
+  if (updates.length) {
+    const response = await fetch(`${base}/values:batchUpdate`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ valueInputOption: SHEET_VALUE_INPUT_OPTION, data: updates }),
+    });
+    if (!response.ok) throw new Error(`Google Sheets loyalty update failed (${response.status}): ${await response.text()}`);
+  }
+
+  if (appends.length) {
+    const range = `${tab}!A:${lastColumn}`;
+    const response = await fetch(`${base}/values/${encodeURIComponent(range)}:append?valueInputOption=${SHEET_VALUE_INPUT_OPTION}&insertDataOption=INSERT_ROWS`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ range, majorDimension: 'ROWS', values: appends }),
+    });
+    if (!response.ok) throw new Error(`Google Sheets loyalty append failed (${response.status}): ${await response.text()}`);
+  }
+
+  return { updated: updates.length, appended: appends.length };
+}
