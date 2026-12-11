@@ -558,3 +558,52 @@ document.querySelector('#sign-out').addEventListener('click', async () => {
 });
 
 loadLeads();
+
+// Guest ledger: a collapse control so the page does not end in an endless table.
+(() => {
+  const head = document.querySelector('#ledger-section-head');
+  if (!head || typeof head.append !== 'function') return;
+  const probe = document.createElement('button');
+  if (typeof probe.setAttribute !== 'function' || typeof probe.addEventListener !== 'function') return;
+  if (head.querySelector && head.querySelector('#ledger-toggle')) return;
+  const blocks = [
+    document.querySelector('.controls-panel'),
+    document.querySelector('.table-container.desktop-only'),
+    document.querySelector('#lead-cards'),
+  ].filter(Boolean);
+  const note = head.querySelector?.('span');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'ledger-toggle';
+  btn.className = 'ledger-toggle';
+  btn.setAttribute('aria-controls', 'lead-rows');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="ledger-toggle-label"></span>';
+  head.append(btn);
+  const label = btn.querySelector?.('.ledger-toggle-label');
+  const KEY = 'avantika-ledger-collapsed';
+  const rows = () => document.querySelectorAll('#lead-rows tr').length;
+
+  function apply() {
+    let collapsed = false;
+    try { collapsed = localStorage.getItem(KEY) === '1'; } catch { collapsed = false; }
+    for (const block of blocks) block.hidden = collapsed;
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.classList.toggle('is-collapsed', collapsed);
+    const n = rows();
+    if (label) label.textContent = collapsed ? `Show ${n} guest${n === 1 ? '' : 's'}` : 'Collapse';
+    if (note) note.hidden = collapsed;
+  }
+
+  btn.addEventListener('click', () => {
+    let collapsed = false;
+    try { collapsed = localStorage.getItem(KEY) === '1'; } catch { collapsed = false; }
+    try { localStorage.setItem(KEY, collapsed ? '0' : '1'); } catch { /* storage blocked */ }
+    apply();
+  });
+
+  const table = document.querySelector('#lead-rows');
+  if (table) new MutationObserver(apply).observe(table, { childList: true });
+  const cards = document.querySelector('#lead-cards');
+  if (cards) new MutationObserver(apply).observe(cards, { childList: true });
+  apply();
+})();

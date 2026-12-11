@@ -413,3 +413,17 @@ select[data-skin] {
 
 /* Attribution for the licensed glass photograph on the feedback page: one quiet line. */
 .photo-credit { margin: 18px 0 0; text-align: center; font-size: 10px; line-height: 1.5; color: var(--guest-muted, #ab9f96); opacity: 0.55; letter-spacing: 0; white-space: nowrap; }
+
+/* Guest ledger: collapse control in the section header. */
+body.admin-page #ledger-section-head { align-items: center; }
+body.admin-page .ledger-toggle {
+  display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
+  min-height: 0; padding: 7px 13px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.01em; cursor: pointer;
+}
+body.admin-page .ledger-toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.22s ease; }
+body.admin-page .ledger-toggle.is-collapsed svg { transform: rotate(-90deg); }
+body.admin-page .controls-panel[hidden],
+body.admin-page .table-container[hidden],
+body.admin-page #lead-cards[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { body.admin-page .ledger-toggle svg { transition: none; } }
