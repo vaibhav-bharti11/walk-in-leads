@@ -224,8 +224,11 @@ export function createApp({
     ['basque', { password: companyPasswords.basque, scope: 'basque' }],
     ['embassy', { password: companyPasswords.embassy, scope: 'embassy' }],
   ].filter(([, credential]) => credential.password));
-  if (superAdmin && superAdmin.password) {
-    credentials.set(String(superAdmin.username || 'owner').trim().toLowerCase(), { password: superAdmin.password, scope: 'super' });
+  // Both values must be set on the server: a half-configured super admin is no super admin.
+  const superUsername = String(superAdmin?.username || '').trim();
+  const superPassword = String(superAdmin?.password || '');
+  if (superUsername && superPassword) {
+    credentials.set(superUsername.toLowerCase(), { password: superPassword, scope: 'super' });
   }
   const scopeOutlets = {
     all: OUTLETS,
@@ -831,9 +834,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     leadStore,
     adminPassword: adminPassword || 'change-me-before-production',
     companyPasswords,
-    // No super admin exists until the owner sets both values on the server.
+    // No super admin exists until the owner sets both values on the server; one alone does nothing.
     superAdmin: {
-      username: process.env.SUPER_ADMIN_USERNAME || 'owner',
+      username: process.env.SUPER_ADMIN_USERNAME,
       password: process.env.SUPER_ADMIN_PASSWORD,
     },
     sessionSecret: sessionSecret || 'local-development-secret-change-me',

@@ -208,28 +208,36 @@ test('only the super admin can remove a review, and a removal can be undone', as
   }
 });
 
-test('a server without a super admin password has no super admin', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'walkin-nosuper-'));
-  const app = createApp({
-    databasePath: join(directory, 'leads.db'),
-    adminPassword: 'group password',
-    companyPasswords: { kampai: 'kampai password' },
-    sessionSecret: 'test-session-secret-that-is-long-enough',
-    secureCookies: false,
-  });
-  const server = createServer(app.handler);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/admin/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'owner', password: 'super password' }),
+test('a server needs both super admin values: one alone creates no login at all', async () => {
+  const configurations = [
+    { label: 'no values', superAdmin: undefined, username: 'owner', password: 'super password' },
+    { label: 'password only', superAdmin: { username: undefined, password: 'super password' }, username: 'owner', password: 'super password' },
+    { label: 'username only', superAdmin: { username: 'owner', password: undefined }, username: 'owner', password: '' },
+  ];
+  for (const configuration of configurations) {
+    const directory = mkdtempSync(join(tmpdir(), 'walkin-nosuper-'));
+    const app = createApp({
+      databasePath: join(directory, 'leads.db'),
+      adminPassword: 'group password',
+      companyPasswords: { kampai: 'kampai password' },
+      ...(configuration.superAdmin ? { superAdmin: configuration.superAdmin } : {}),
+      sessionSecret: 'test-session-secret-that-is-long-enough',
+      secureCookies: false,
     });
-    assert.equal(response.status, 401);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await app.close();
-    rmSync(directory, { recursive: true, force: true });
+    const server = createServer(app.handler);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: configuration.username, password: configuration.password }),
+      });
+      assert.equal(response.status, 401, `${configuration.label} must not sign in`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await app.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
 });
