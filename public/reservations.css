@@ -236,3 +236,33 @@
   .admin-page .reservation-card .res-action{flex:0 0 auto;min-width:210px;padding:0 22px}
   .admin-page .res-actions__destructive{margin-top:2px}
 }
+
+/* Cream surfaces: brand brass, and shadows tight enough to read as crisp controls. */
+.qr-page .seating-options label{background:#fffdf8 !important;border:1px solid rgba(34,26,23,.09) !important;
+  box-shadow:2px 2px 4px rgba(34,26,23,.10),-2px -2px 4px rgba(255,255,255,.95) !important}
+.qr-page .seating-options input:checked+span{
+  background:linear-gradient(145deg,#fdf3e0,#f7e8cd) !important;
+  border-color:#c49a56 !important;color:#8a5f1e !important;
+  box-shadow:inset 0 0 0 1px rgba(196,154,86,.45),2px 2px 5px rgba(34,26,23,.12),-2px -2px 5px rgba(255,255,255,.9) !important}
+.qr-page .seating-options input:checked+span b{color:#8a5f1e !important}
+.qr-page .seating-options input:checked+span small{color:#9c7638 !important}
+.qr-page .seating-options span{transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease}
+
+.thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button){
+  background:#1d1917 !important;background-image:none !important;color:#fdf6e8 !important;
+  border:1px solid rgba(34,26,23,.9) !important;
+  box-shadow:0 1px 1px rgba(34,26,23,.22),0 2px 3px rgba(34,26,23,.12) !important;
+  text-shadow:none !important;
+}
+.thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button):hover{
+  background:#2a2421 !important;box-shadow:0 1px 2px rgba(34,26,23,.26),0 3px 6px rgba(34,26,23,.14) !important;transform:none !important}
+.thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button):active{
+  transform:translateY(1px) !important;box-shadow:0 1px 1px rgba(34,26,23,.2) !important}
+.thankyou-modal .thankyou-close{
+  width:36px;height:36px;min-height:0;padding:0 !important;border-radius:50% !important;
+  color:#5d5148 !important;background:#fbf8f0 !important;background-image:none !important;
+  border:1px solid rgba(34,26,23,.12) !important;
+  box-shadow:1px 1px 2px rgba(34,26,23,.12),-1px -1px 2px rgba(255,255,255,.9) !important;
+}
+.thankyou-modal .thankyou-close:hover{color:#221a17 !important;background:#fffdf8 !important}
+.thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button){border-radius:12px !important;min-height:48px;padding:0 20px !important;font-size:.95rem}
