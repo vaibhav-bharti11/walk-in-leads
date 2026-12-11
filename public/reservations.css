@@ -470,16 +470,14 @@ body.admin-page .filter-pills-scroll { flex: 1 1 100%; width: 100%; max-width: 1
   body.admin-page .filter-pills-scroll { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
   body.admin-page .controls-secondary { flex: 1 1 100%; }
 }
+/* On a phone the chips wrap like they do on desktop: every outlet label is whole, nothing is
+   clipped at the card edge and there is no faded half-word to misread as broken text. */
 @media (max-width: 767px) {
   body.admin-page .filter-pills-scroll {
-    overflow-x: auto; overflow-y: hidden; padding-right: 52px;
-    scroll-snap-type: x proximity; scroll-padding-right: 52px;
-    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 52px), rgba(0,0,0,0.35) calc(100% - 26px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 52px), rgba(0,0,0,0.35) calc(100% - 26px), transparent 100%);
+    flex-wrap: wrap; overflow: visible; padding-right: 0; row-gap: 6px;
+    scroll-snap-type: none;
+    -webkit-mask-image: none; mask-image: none;
   }
-}
-@media (max-width: 767px) {
-  body.admin-page .filter-pill { scroll-snap-align: start; }
 }
 
 /* Small caps labels on the light booking panel need a deeper accent to stay legible. */
