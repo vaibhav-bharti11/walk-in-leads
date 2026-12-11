@@ -1547,23 +1547,17 @@ input:focus,
   width: 6px;
   height: 6px;
   margin-left: 7px;
-  border-radius: 50
-/* The automatic number check: a quiet line where the Check button used to be. */
-.customer-check-status {
-  margin: 8px 0 0;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: var(--guest-muted, #ab9f96);
-}
-.customer-check-status.is-busy::after {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 7px;
   border-radius: 50%;
   background: currentColor;
   animation: check-pulse 1s ease-in-out infinite;
   vertical-align: middle;
 }
 @keyframes check-pulse { 0%, 100% { opacity: 0.25 } 50% { opacity: 1 } }
+
+/* The matched name sits clear of the button, and a long name wraps instead of running into it. */
+.customer-match h3 {
+  margin: 0 0 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.customer-match h3 + .primary-action { margin-top: 0; }
