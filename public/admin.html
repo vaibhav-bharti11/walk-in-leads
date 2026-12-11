@@ -335,6 +335,11 @@
                 <input id="guest-search" type="search" placeholder="Search by name or number…" aria-label="Search guest ledger">
               </div>
 
+              <button id="date-view-toggle" class="date-view-btn" type="button" aria-pressed="false" title="Group the ledger by visit date">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+                <span>By date</span>
+              </button>
+
               <!-- Export CSV Button -->
               <a id="export-link" class="export-btn" href="/api/admin/export" download title="Download guest list">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
@@ -365,6 +370,9 @@
 
           <!-- Mobile Cards Container (< 768px) -->
           <div id="lead-cards" class="mobile-cards-grid mobile-only" aria-label="Guest cards"></div>
+
+          <!-- Date-wise view: days grouped, each opens to that day's guests -->
+          <div id="ledger-date-view" class="ledger-date-view" hidden aria-label="Guest ledger grouped by visit date"></div>
         </div>
       </section>
     </main>

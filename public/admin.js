@@ -437,6 +437,8 @@ function renderAllViews(leads) {
       mobileCards.appendChild(card);
     }
   }
+
+  if (typeof window.renderLedgerDateView === 'function') window.renderLedgerDateView(filtered);
 }
 
 // Optional ?outlet=<exact outlet name>: preselects the in-page filter once. Login and per-group scoping are unchanged.
@@ -570,6 +572,7 @@ loadLeads();
     document.querySelector('.controls-panel'),
     document.querySelector('.table-container.desktop-only'),
     document.querySelector('#lead-cards'),
+    document.querySelector('#ledger-date-view'),
   ].filter(Boolean);
   const note = head.querySelector?.('span');
   const btn = document.createElement('button');
@@ -605,5 +608,130 @@ loadLeads();
   if (table) new MutationObserver(apply).observe(table, { childList: true });
   const cards = document.querySelector('#lead-cards');
   if (cards) new MutationObserver(apply).observe(cards, { childList: true });
+  apply();
+})();
+
+
+// Guest ledger: a date-wise view. Days grouped newest first, each opening to that day's guests.
+(() => {
+  const host = document.querySelector('#ledger-date-view');
+  const toggle = document.querySelector('#date-view-toggle');
+  if (!host || !toggle || typeof host.replaceChildren !== 'function') return;
+  if (typeof toggle.setAttribute !== 'function') return;
+  const table = document.querySelector('.table-container.desktop-only');
+  const cards = document.querySelector('#lead-cards');
+  const KEY = 'avantika-ledger-view';
+  const weekdayFmt = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' });
+  const dateFmt = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const timeFmt = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+
+  const dayOf = (lead) => String(lead.visit_date || lead.created_at || '').slice(0, 10);
+  const readView = () => { try { return localStorage.getItem(KEY) === 'date' ? 'date' : 'list'; } catch { return 'list'; } };
+  const writeView = (v) => { try { localStorage.setItem(KEY, v); } catch { /* storage blocked */ } };
+
+  function labelFor(day) {
+    const d = new Date(`${day}T00:00:00+05:30`);
+    return Number.isNaN(d.getTime()) ? day : `${weekdayFmt.format(d)} · ${dateFmt.format(d)}`;
+  }
+
+  function apply() {
+    const view = readView();
+    const isDate = view === 'date';
+    host.hidden = !isDate;
+    if (table) table.hidden = isDate;
+    if (cards) cards.hidden = isDate;
+    toggle.setAttribute('aria-pressed', String(isDate));
+    toggle.classList.toggle('is-active', isDate);
+    const label = toggle.querySelector('span');
+    if (label) label.textContent = isDate ? 'List view' : 'By date';
+  }
+
+  window.renderLedgerDateView = (leads) => {
+    if (readView() !== 'date') { apply(); return; }
+    const groups = new Map();
+    for (const lead of leads || []) {
+      const day = dayOf(lead);
+      if (!day) continue;
+      if (!groups.has(day)) groups.set(day, []);
+      groups.get(day).push(lead);
+    }
+    const days = [...groups.keys()].sort().reverse();
+    host.replaceChildren();
+    if (!days.length) {
+      const empty = document.createElement('p');
+      empty.className = 'date-view-empty';
+      empty.textContent = 'No guests in this range yet.';
+      host.append(empty);
+      apply();
+      return;
+    }
+    days.forEach((day, index) => {
+      const guests = groups.get(day);
+      const details = document.createElement('details');
+      details.className = 'day-group';
+      details.open = index === 0;
+
+      const summary = document.createElement('summary');
+      summary.className = 'day-group-head';
+      const when = document.createElement('span');
+      when.className = 'day-group-date';
+      when.textContent = labelFor(day);
+      const count = document.createElement('span');
+      count.className = 'day-group-count';
+      count.textContent = `${guests.length} guest${guests.length === 1 ? '' : 's'}`;
+      const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      chevron.setAttribute('viewBox', '0 0 24 24');
+      chevron.setAttribute('aria-hidden', 'true');
+      chevron.setAttribute('class', 'day-group-chevron');
+      chevron.innerHTML = '<path d="m6 9 6 6 6-6"/>';
+      summary.append(when, count, chevron);
+
+      const body = document.createElement('div');
+      body.className = 'day-group-body';
+      for (const lead of guests) {
+        const row = document.createElement('div');
+        row.className = 'day-guest';
+        const who = document.createElement('div');
+        who.className = 'day-guest-who';
+        const name = document.createElement('strong');
+        name.textContent = lead.name || 'Guest';
+        const meta = document.createElement('span');
+        meta.className = 'day-guest-meta';
+        const outlet = String(lead.outlet || '').replace('Embassy — ', '');
+        const bits = [outlet, `${lead.pax ?? '—'} guests`];
+        if (lead.table_number) bits.push(`Table ${lead.table_number}`);
+        if (lead.lead_source) bits.push(lead.lead_source);
+        meta.textContent = bits.filter(Boolean).join(' · ');
+        who.append(name, meta);
+        const right = document.createElement('div');
+        right.className = 'day-guest-right';
+        const time = document.createElement('time');
+        time.className = 'day-guest-time';
+        const at = lead.created_at ? new Date(lead.created_at) : null;
+        time.textContent = at && !Number.isNaN(at.getTime()) ? timeFmt.format(at) : '—';
+        if (at && !Number.isNaN(at.getTime())) time.setAttribute('datetime', lead.created_at);
+        const phone = document.createElement('a');
+        phone.className = 'day-guest-phone';
+        const digits = String(lead.mobile || '').replace(/\D/g, '');
+        phone.href = `tel:+${digits.length === 10 ? `91${digits}` : digits}`;
+        phone.textContent = digits.length === 10 ? `${digits.slice(0, 5)} ${digits.slice(5)}` : (digits || '—');
+        right.append(time, phone);
+        row.append(who, right);
+        body.append(row);
+      }
+      details.append(summary, body);
+      host.append(details);
+    });
+    apply();
+  };
+
+  toggle.addEventListener('click', () => {
+    writeView(readView() === 'date' ? 'list' : 'date');
+    apply();
+    if (typeof window.renderLedgerDateView === 'function') {
+      window.renderLedgerDateView(typeof allCurrentLeads !== 'undefined' ? allCurrentLeads : []);
+    }
+  });
+
   apply();
 })();

@@ -427,3 +427,38 @@ body.admin-page .controls-panel[hidden],
 body.admin-page .table-container[hidden],
 body.admin-page #lead-cards[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { body.admin-page .ledger-toggle svg { transition: none; } }
+
+/* Guest ledger: date-wise view and its toggle. */
+body.admin-page .date-view-btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 12px;
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; cursor: pointer; white-space: nowrap;
+}
+body.admin-page .date-view-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+body.admin-page .date-view-btn.is-active { color: #8a6a2f !important; }
+body.admin-page .ledger-date-view { display: grid; gap: 10px; margin-top: 14px; }
+body.admin-page .day-group { background: var(--dash-card, #fffdf8); border: 1px solid var(--dash-line, rgba(34, 26, 23, 0.12)); border-radius: 16px; overflow: hidden; }
+body.admin-page .day-group-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; cursor: pointer; list-style: none; }
+body.admin-page .day-group-head::-webkit-details-marker { display: none; }
+body.admin-page .day-group-date { flex: 1 1 auto; font-size: 0.92rem; font-weight: 650; color: var(--dash-ink, #221a17); }
+body.admin-page .day-group-count { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #8a6a2f; background: rgba(196, 154, 86, 0.14); border: 1px solid rgba(196, 154, 86, 0.3); border-radius: 999px; padding: 4px 10px; }
+body.admin-page .day-group-chevron { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--dash-muted, #8c827a); transition: transform 0.22s ease; }
+body.admin-page .day-group[open] .day-group-chevron { transform: rotate(180deg); }
+body.admin-page .day-group-body { border-top: 1px solid var(--dash-line, rgba(34, 26, 23, 0.12)); display: grid; }
+body.admin-page .day-guest { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--dash-line, rgba(34, 26, 23, 0.12)); }
+body.admin-page .day-guest:first-child { border-top: 0; }
+body.admin-page .day-guest-who { display: grid; gap: 3px; min-width: 0; }
+body.admin-page .day-guest-who strong { font-size: 0.9rem; color: var(--dash-ink, #221a17); }
+body.admin-page .day-guest-meta { font-size: 0.75rem; color: var(--dash-muted, #8c827a); }
+body.admin-page .day-guest-right { display: grid; justify-items: end; gap: 2px; flex: 0 0 auto; }
+body.admin-page .day-guest-time { font-size: 0.78rem; color: var(--dash-muted, #8c827a); }
+body.admin-page .day-guest-phone { font-size: 0.8rem; color: #8a6a2f; text-decoration: none; }
+body.admin-page .date-view-empty { margin: 0; padding: 22px 16px; text-align: center; color: var(--dash-muted, #8c827a); font-size: 0.85rem; }
+@media (prefers-reduced-motion: reduce) { body.admin-page .day-group-chevron { transition: none; } }
+
+/* Narrow screens: the search keeps the full width and the two controls share the row below it. */
+@media (max-width: 560px) {
+  body.admin-page .controls-secondary { flex-wrap: wrap; }
+  body.admin-page .controls-secondary .search-input-shell { flex: 1 1 100%; order: -1; }
+  body.admin-page .controls-secondary .date-view-btn,
+  body.admin-page .controls-secondary .export-btn { flex: 1 1 0; justify-content: center; }
+}
