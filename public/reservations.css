@@ -266,3 +266,11 @@
 }
 .thankyou-modal .thankyou-close:hover{color:#221a17 !important;background:#fffdf8 !important}
 .thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button){border-radius:12px !important;min-height:48px;padding:0 20px !important;font-size:.95rem}
+
+/* Real photographed cocktail, blended into the cream card so there is no box or halo. */
+.thankyou-modal .incentive-glass {
+  display:block;width:132px;height:auto;margin:2px auto 10px;
+  background:none;border:0;box-shadow:none;border-radius:0;
+}
+@media(max-width:430px){ .thankyou-modal .incentive-glass{width:118px;margin:0 auto 8px} }
+.thankyou-modal .incentive-glass{border:0 !important;background:transparent !important;box-shadow:none !important}

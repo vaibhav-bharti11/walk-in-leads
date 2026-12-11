@@ -49,6 +49,8 @@ const STATIC_FILES = new Map([
   ['/brands/embassy-elan.jpg', ['public/brands/embassy-elan.jpg', 'image/jpeg']],
   ['/brands/embassy-vk.jpg', ['public/brands/embassy-vk.jpg', 'image/jpeg']],
   ['/brands/basque-garden.webp', ['public/brands/basque-garden.webp', 'image/webp']],
+  ['/brands/cocktail-glass.webp', ['public/brands/cocktail-glass.webp', 'image/webp']],
+  ['/brands/cocktail-glass.png', ['public/brands/cocktail-glass.png', 'image/png']],
   ['/brands/basque-logo.webp', ['public/brands/basque-logo.webp', 'image/webp']],
   ['/brands/embassy-heritage.webp', ['public/brands/embassy-heritage.webp', 'image/webp']],
   ['/fonts/cormorant-garamond.woff2', ['public/fonts/cormorant-garamond.woff2', 'font/woff2']],
