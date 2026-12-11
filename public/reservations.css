@@ -94,16 +94,152 @@
 .thankyou-modal .step-actions button { flex: 1 1 auto; min-height: 48px; }
 .thankyou-close { position: absolute; top: 14px; right: 14px; width: 38px; height: 38px; min-height: 0; padding: 0; border-radius: 50%; font-size: 1.1rem; line-height: 1; }
 
-/* Styled dropdown: the list is ours, so it reads the same on every machine. */
+/* Styled dropdown: our own floating card, so the list reads the same on every machine. */
 .select-skin { position: relative; width: 100%; }
-.select-skin-native { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; pointer-events: none !important; }
-.select-skin-trigger { width: 100%; min-height: 52px; padding: 0 44px 0 16px; text-align: left; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; font: inherit; cursor: pointer; position: relative; }
-.select-skin-trigger::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
+
+/* The real select stays in the form for the value, validation and submit path, but it
+   can never draw a native list: it is out of the layout and out of the paint. */
+.select-skin > select,
+select.field-select,
+select[data-skin] {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  appearance: none !important;
+}
+
+.select-skin-trigger {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 46px 0 16px;
+  text-align: left;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 15.5px;
+  cursor: pointer;
+  position: relative;
+}
+.select-skin-trigger-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+}
+.select-skin-trigger-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-skin-trigger::after {
+  content: "";
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.6;
+  transform: rotate(45deg);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), margin-top 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
 .select-skin-trigger[aria-expanded="true"]::after { margin-top: -2px; transform: rotate(-135deg); }
-.select-skin-list { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 8px); margin: 0; padding: 6px; list-style: none; background: #1d1a19; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5); max-height: 280px; overflow: auto; }
-.select-skin-option { padding: 12px 14px; border-radius: 9px; color: #f6f1e8; font-size: 0.98rem; cursor: pointer; }
-.select-skin-option:hover, .select-skin-option:focus { background: rgba(196, 154, 86, 0.18); color: #fff; outline: none; }
-.select-skin-option.is-selected { color: #c49a56; font-weight: 600; }
+
+.select-skin-list {
+  position: absolute;
+  z-index: 60;
+  left: 0;
+  right: 0;
+  top: calc(100% + 10px);
+  margin: 0;
+  padding: 8px;
+  background: #1b1817;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: top center;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+.select-skin-list.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 160ms ease-out, transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.select-skin-list.is-closing {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.985);
+  transition: opacity 120ms ease-in, transform 120ms ease-in;
+}
+.select-skin-list.is-flipped { top: auto; bottom: calc(100% + 10px); transform-origin: bottom center; }
+
+.select-skin-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: #f6f1e8;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 140ms ease-out, transform 140ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+}
+.select-skin-list.is-open .select-skin-option {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--row-index, 0) * 26ms);
+}
+.select-skin-option-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+  transition: opacity 150ms ease-out, color 150ms ease-out;
+}
+.select-skin-option:hover,
+.select-skin-option:focus-visible { background: rgba(196, 154, 86, 0.14); color: #fff; }
+.select-skin-option:hover .select-skin-option-icon,
+.select-skin-option:focus-visible .select-skin-option-icon { opacity: 1; color: var(--neu-accent, #c49a56); }
+.select-skin-option.is-selected { color: #e8cfa0; font-weight: 600; }
+.select-skin-option.is-selected .select-skin-option-icon { opacity: 0.9; color: var(--neu-accent, #c49a56); }
+.select-skin-divider { height: 1px; margin: 6px 10px; background: rgba(255, 255, 255, 0.09); }
+
+@media (prefers-reduced-motion: reduce) {
+  .select-skin-list,
+  .select-skin-list.is-open,
+  .select-skin-list.is-closing { transition: none; transform: none; opacity: 1; }
+  .select-skin-option,
+  .select-skin-list.is-open .select-skin-option { transition: none; transform: none; opacity: 1; transition-delay: 0ms; }
+  .select-skin-trigger::after { transition: none; }
+}
 
 /* ── Admin reservation cards: neumorphic card, one primary step, destructive steps apart ── */
 .admin-page .admin-reservation-panel>div{display:grid;gap:14px}
