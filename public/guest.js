@@ -271,13 +271,15 @@ function autofillCustomer({ name, mobile }) {
   setError(mobileInput, '');
 }
 
-function renderReservationMatches(reservations) {
+function renderReservationMatches(reservations, bookingsElsewhere = 0) {
   reservationMatch.replaceChildren();
+  // When this number already has a booking listed above, a "none for this visit" line is only noise.
+  if (reservations && !reservations.length && bookingsElsewhere) return;
   const section = document.createElement('section');
   section.className = 'customer-match reservation-match';
   const heading = document.createElement('h3');
   heading.textContent = reservations === null ? 'Reservation lookup unavailable'
-    : reservations.length ? 'Reservation found' : 'No reservation found';
+    : reservations.length ? 'Reservation for this visit' : 'No reservation for this visit';
   section.append(heading);
   if (reservations === null) {
     const copy = document.createElement('p');
@@ -285,7 +287,7 @@ function renderReservationMatches(reservations) {
     section.append(copy);
   } else if (!reservations.length) {
     const copy = document.createElement('p');
-    copy.textContent = `No reservation for this number at ${outletSelect.value} on ${visitDateInput.value}.`;
+    copy.textContent = `No booking at ${outletSelect.value} on ${visitDateInput.value} for this number.`;
     section.append(copy);
   } else {
     for (const reservation of reservations) {
@@ -337,23 +339,59 @@ async function lookupCustomer() {
       request('/api/reservations/match', { mobile: mobileDigits(), outlet: outletSelect.value, date: visitDateInput.value }),
     ]);
     if (!customerResponse.ok) throw new Error('Lookup unavailable');
-    const { customers } = await customerResponse.json();
+    const payload = await customerResponse.json();
+    const customers = payload.customers || [];
+    // Every booking on this number, at any outlet, so a guest known at one brand is recognised at another.
+    const bookings = payload.reservations || [];
     const reservations = reservationResponse.ok ? (await reservationResponse.json()).reservations : null;
     if (version !== lookupVersion || checkInView.hidden || submitButton.classList.contains('is-loading')) return;
     checkedCustomer = customers[0] || null;
     customerMatches.replaceChildren();
+    const knownName = payload.known_name || customers[0]?.name || bookings[0]?.name || '';
     customerDialogTitle.textContent = customers.length
-      ? (reservations?.length ? 'Customer and reservation found' : 'Existing customer')
-      : (reservations?.length ? 'New customer with a reservation' : 'New customer');
+      ? (reservations?.length || bookings.length ? 'Customer and reservation found' : 'Existing customer')
+      : (bookings.length || reservations?.length ? 'Known from a reservation' : 'New customer');
     customerDialogCopy.textContent = customers.length
       ? 'Use the saved customer details below. Reservation information for this visit appears underneath.'
-      : 'No previous visit was found. If this guest has a reservation, use it to autofill the form.';
-    if (!customers.length) {
+      : bookings.length
+        ? 'This number has a booking with us but has not checked in yet. Use the booking below, or enter the details yourself.'
+        : 'No previous visit was found. If this guest has a reservation, use it to autofill the form.';
+    if (!customers.length && !bookings.length) {
       const section = document.createElement('section');
       section.className = 'customer-match';
       const heading = document.createElement('h3'); heading.textContent = 'No previous customer record';
       const copy = document.createElement('p'); copy.textContent = 'This number will create a new customer record when the visit is saved.';
       section.append(heading, copy); customerMatches.append(section);
+    }
+    if (bookings.length) {
+      const section = document.createElement('section');
+      section.className = 'customer-match reservation-history';
+      const heading = document.createElement('h3');
+      heading.textContent = bookings.length === 1 ? 'Booking on this number' : `${bookings.length} bookings on this number`;
+      section.append(heading);
+      const list = document.createElement('ul');
+      for (const booking of bookings) {
+        const item = document.createElement('li');
+        const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${booking.date}T00:00:00`));
+        item.textContent = `${booking.outlet} · ${when} · ${booking.time} · ${booking.pax} guests · ${String(booking.status || '').toUpperCase()}`;
+        list.append(item);
+      }
+      section.append(list);
+      if (!customers.length && knownName) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'primary-action liquid-button';
+        button.textContent = 'Use these customer details';
+        button.addEventListener('click', () => {
+          autofillCustomer({ name: knownName, mobile: mobileDigits() });
+          if (bookings[0].pax) paxInput.value = bookings[0].pax;
+          validate();
+          customerDialog.close();
+          paxInput.focus();
+        });
+        section.append(button);
+      }
+      customerMatches.append(section);
     }
     for (const customer of customers) {
       const section = document.createElement('section');
@@ -381,7 +419,7 @@ async function lookupCustomer() {
       section.append(heading, count, visits, button);
       customerMatches.append(section);
     }
-    renderReservationMatches(reservations);
+    renderReservationMatches(reservations, bookings.length);
     if (!customerDialog.open) customerDialog.showModal();
   } catch (error) {
     if (error.name !== 'AbortError' && version === lookupVersion) {

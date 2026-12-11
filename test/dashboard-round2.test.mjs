@@ -241,3 +241,38 @@ test('a server needs both super admin values: one alone creates no login at all'
     }
   }
 });
+
+
+test('a number known only from a booking is found by the guest check, at any outlet', async () => {
+  const app = await startApp();
+  try {
+    // A booking at Basque, never checked in, so it exists in reservations and nowhere else.
+    const booked = await json(`${app.baseUrl}/api/reservations`, {
+      method: 'POST',
+      body: { venue: 'basque', name: 'Booking Only', mobile: '9907467933', pax: 4, date: dayShift(3), time: '20:30', request_id: 'round2-lookup-request' },
+    });
+    assert.equal(booked.status, 201);
+
+    // The guest page asks with the number alone, no outlet: the booking must still come back.
+    const lookup = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9907467933' } }).then((r) => r.json());
+    assert.equal(lookup.customers.length, 0);
+    assert.equal(lookup.reservations.length, 1);
+    assert.equal(lookup.reservations[0].outlet, 'Basque');
+    assert.equal(lookup.reservations[0].pax, 4);
+    assert.equal(lookup.known_name, 'Booking Only');
+
+    // A different number gets nothing.
+    const other = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9811100099' } }).then((r) => r.json());
+    assert.equal(other.reservations.length, 0);
+    assert.equal(other.known_name, null);
+
+    // The loyalty desk finds the same guest from the booking and enrols them.
+    const cookie = await app.signIn('avantika', 'group password');
+    const guest = await json(`${app.baseUrl}/api/admin/loyalty/guest?mobile=9907467933`, { headers: { cookie } }).then((r) => r.json());
+    assert.equal(guest.guest.name, 'Booking Only');
+    assert.equal(guest.guest.source, 'reservation');
+    assert.equal(guest.enrolledFromLedger, true);
+  } finally {
+    await app.close();
+  }
+});

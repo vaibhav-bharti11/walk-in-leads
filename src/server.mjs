@@ -504,9 +504,36 @@ export function createApp({
         const input = await readJson(request);
         const customers = await store.matchCustomers(input);
         const hasMobile = typeof input.mobile === 'string' && /\d/.test(input.mobile);
-        return json(response, 200, { customers: authorized(request) || hasMobile ? customers : customers.map((customer) => ({
-          name: customer.name, masked_mobile: `••••••${customer.mobile.slice(-4)}`,
-        })) });
+        const authorised = Boolean(authorized(request));
+        // A number can be known from a booking before it ever walks in, and a guest known at one
+        // outlet must be recognised at another: this searches every outlet, not the one on screen.
+        const mobile = normalizeMobile(input.mobile || '');
+        let bookings = [];
+        if (mobile && reservations) {
+          const today = indiaDate();
+          bookings = (await reservations.list())
+            .filter((reservation) => reservation.mobile === mobile)
+            .sort((a, b) => {
+              const aAhead = a.date >= today;
+              const bAhead = b.date >= today;
+              if (aAhead !== bAhead) return aAhead ? -1 : 1;
+              return aAhead
+                ? `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
+                : `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`);
+            })
+            .slice(0, 12)
+            .map(({ id, name, outlet, pax, date, time, status, notes }) => ({ id, name, outlet, pax, date, time, status, notes }));
+        }
+        const visible = authorised || hasMobile;
+        return json(response, 200, {
+          customers: visible ? customers : customers.map((customer) => ({
+            name: customer.name, masked_mobile: `••••••${customer.mobile.slice(-4)}`,
+          })),
+          // Bookings are only ever returned to the caller who supplied that number.
+          reservations: visible ? bookings : [],
+          known_name: customers[0]?.name || bookings[0]?.name || null,
+          searched: 'every outlet',
+        });
       }
       if (request.method === 'POST' && url.pathname === '/api/leads') {
         const lead = await store.add(await readJson(request));
@@ -624,10 +651,12 @@ export function createApp({
           let detail = await loyalty.guestDetail(mobile);
           let enrolledFromLedger = false;
           if (!detail) {
-            // The ledger already knows who has walked in, so a known number is enrolled the first time it is looked up.
+            // The ledger knows who has walked in, and a booking knows who is coming: both enrol on first look-up.
             const lead = (await store.list()).find((row) => row.mobile === mobile && allowed.includes(row.outlet));
-            if (lead) {
-              await loyalty.upsertGuest({ name: lead.name, mobile: lead.mobile, outlet: lead.outlet, source: 'lead' });
+            const booking = lead || !reservations ? null : (await reservations.list()).find((row) => row.mobile === mobile && allowed.includes(row.outlet));
+            if (lead || booking) {
+              const known = lead || booking;
+              await loyalty.upsertGuest({ name: known.name, mobile, outlet: known.outlet, source: lead ? 'lead' : 'reservation' });
               detail = await loyalty.guestDetail(mobile);
               enrolledFromLedger = Boolean(detail);
             }
