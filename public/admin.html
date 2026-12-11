@@ -12,9 +12,10 @@
     <script src="/admin.js?v=16" defer></script>
     <link rel="stylesheet" href="/reservations.css?v=10">
     <link rel="stylesheet" href="/loyalty.css?v=2">
-    <script src="/reservation-panel.js?v=8" defer></script>
+    <script src="/reservation-panel.js?v=9" defer></script>
     <script src="/loyalty-panel.js?v=1" defer></script>
     <link rel="stylesheet" href="/neumorphic.css?v=1">
+    <link rel="stylesheet" href="/dashboard.css?v=2">
   </head>
   <body class="admin-page">
     <main>
@@ -87,11 +88,14 @@
             <div class="ledger-intro-main">
               <p class="ledger-kicker">Five Destinations · One Unified Ledger</p>
               <h1 id="guest-book-heading">Guest book</h1>
+              <p class="ledger-sub">Live walk-ins, reservations and programme activity across the collection.</p>
             </div>
             <div class="ledger-intro-time" id="live-time-display">
               <span id="live-date">Today</span>
             </div>
           </div>
+
+          <div class="dash-section"><h2>At a glance</h2><span>Live</span></div>
 
           <!-- Executive Bento Grid -->
           <div class="bento-grid">
@@ -149,44 +153,9 @@
             </div>
           </div>
 
-          <!-- Controls, Search & Filter Bar -->
-          <div class="controls-panel">
-            <div class="filter-pills-scroll" role="tablist" aria-label="Filter by restaurant outlet">
-              <button class="filter-pill is-active" data-outlet="" type="button" role="tab">All Outlets</button>
-              <button class="filter-pill" data-outlet="Kampai" type="button" role="tab">Kampai (Aerocity)</button>
-              <button class="filter-pill" data-outlet="Basque" type="button" role="tab">Basque (Dehradun)</button>
-              <button class="filter-pill" data-outlet="Embassy — Connaught Place" type="button" role="tab">The Embassy (CP)</button>
-              <button class="filter-pill" data-outlet="Embassy — Elan Epic" type="button" role="tab">The Embassy (Elan)</button>
-              <button class="filter-pill" data-outlet="Embassy — Vasant Kunj" type="button" role="tab">The Embassy (VK)</button>
-            </div>
-
-            <!-- Accessible select for screen readers and script synchronization -->
-            <label for="outlet-filter" class="sr-only">Outlet</label>
-            <select id="outlet-filter" class="sr-only" aria-label="Selected outlet filter">
-              <option value="">All outlets</option>
-              <option value="Kampai">Kampai</option>
-              <option value="Basque">Basque</option>
-              <option value="Embassy — Connaught Place">Embassy — Connaught Place</option>
-              <option value="Embassy — Elan Epic">Embassy — Elan Epic</option>
-              <option value="Embassy — Vasant Kunj">Embassy — Vasant Kunj</option>
-            </select>
-
-            <div class="controls-secondary">
-              <!-- Search Box -->
-              <div class="search-input-shell">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <input id="guest-search" type="search" placeholder="Search by name or number…" aria-label="Search guest ledger">
-              </div>
-
-              <!-- Export CSV Button -->
-              <a id="export-link" class="export-btn" href="/api/admin/export" download title="Download guest list">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                <span>Download guest list</span>
-              </a>
-            </div>
-          </div>
-
           <!-- Status / Feedback Toast -->
+          <div class="dash-section"><h2>Programmes</h2><span>Visits, feedback, loyalty</span></div>
+
           <details id="customer-report" class="bento-card customer-report">
             <summary class="bento-label">Customer visits &amp; repeat guests</summary>
             <p id="customer-report-summary" class="bento-subtext" aria-live="polite">Open to view customer visit counts.</p>
@@ -333,6 +302,45 @@
 
           <div id="ledger-status-toast" class="status-toast" role="status" aria-live="polite" hidden>
             <span id="ledger-status-text"></span>
+          </div>
+
+          <div class="dash-section" id="ledger-section-head"><h2>Guest ledger</h2><span>Newest first</span></div>
+
+          <!-- Controls, Search & Filter Bar -->
+          <div class="controls-panel">
+            <div class="filter-pills-scroll" role="tablist" aria-label="Filter by restaurant outlet">
+              <button class="filter-pill is-active" data-outlet="" type="button" role="tab">All Outlets</button>
+              <button class="filter-pill" data-outlet="Kampai" type="button" role="tab">Kampai (Aerocity)</button>
+              <button class="filter-pill" data-outlet="Basque" type="button" role="tab">Basque (Dehradun)</button>
+              <button class="filter-pill" data-outlet="Embassy — Connaught Place" type="button" role="tab">The Embassy (CP)</button>
+              <button class="filter-pill" data-outlet="Embassy — Elan Epic" type="button" role="tab">The Embassy (Elan)</button>
+              <button class="filter-pill" data-outlet="Embassy — Vasant Kunj" type="button" role="tab">The Embassy (VK)</button>
+            </div>
+
+            <!-- Accessible select for screen readers and script synchronization -->
+            <label for="outlet-filter" class="sr-only">Outlet</label>
+            <select id="outlet-filter" class="sr-only" aria-label="Selected outlet filter">
+              <option value="">All outlets</option>
+              <option value="Kampai">Kampai</option>
+              <option value="Basque">Basque</option>
+              <option value="Embassy — Connaught Place">Embassy — Connaught Place</option>
+              <option value="Embassy — Elan Epic">Embassy — Elan Epic</option>
+              <option value="Embassy — Vasant Kunj">Embassy — Vasant Kunj</option>
+            </select>
+
+            <div class="controls-secondary">
+              <!-- Search Box -->
+              <div class="search-input-shell">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input id="guest-search" type="search" placeholder="Search by name or number…" aria-label="Search guest ledger">
+              </div>
+
+              <!-- Export CSV Button -->
+              <a id="export-link" class="export-btn" href="/api/admin/export" download title="Download guest list">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                <span>Download guest list</span>
+              </a>
+            </div>
           </div>
 
           <!-- Responsive Ledger Views -->

@@ -30,6 +30,7 @@ const STATIC_FILES = new Map([
   ['/loyalty-panel.js', ['public/loyalty-panel.js', 'text/javascript; charset=utf-8']],
   ['/loyalty.css', ['public/loyalty.css', 'text/css; charset=utf-8']],
   ['/neumorphic.css', ['public/neumorphic.css', 'text/css; charset=utf-8']],
+  ['/dashboard.css', ['public/dashboard.css', 'text/css; charset=utf-8']],
   ['/select-skin.js', ['public/select-skin.js', 'text/javascript; charset=utf-8']],
   ['/vendor/qrcode.mjs', ['node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/', ['public/index.html', 'text/html; charset=utf-8']],

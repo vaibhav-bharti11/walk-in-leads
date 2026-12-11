@@ -1,0 +1,338 @@
+/* Concierge dashboard, light surface.
+   The guest-facing pages keep their dark palette; this layer only styles the admin CRM:
+   a warm off-white ground, cream cards, deep-green ink and brass accents, with tight
+   low-opacity shadows so controls read as crisp on a light surface. */
+
+body.admin-page {
+  --dash-ground: #f1ece3;
+  --dash-ground-deep: #e9e2d6;
+  --dash-card: #fffdf8;
+  --dash-card-soft: #f8f3ea;
+  --dash-ink: #1c2a22;
+  --dash-ink-soft: #3d4a41;
+  --dash-muted: #6d746a;
+  --dash-line: rgba(28, 42, 34, 0.1);
+  --dash-brass: #b0812f;
+  --dash-brass-soft: rgba(176, 129, 47, 0.12);
+  --dash-shadow: 0 1px 2px rgba(58, 45, 30, 0.06), 0 6px 16px rgba(58, 45, 30, 0.08);
+  --dash-shadow-tight: 0 1px 2px rgba(58, 45, 30, 0.1);
+  color: var(--dash-ink) !important;
+  background:
+    radial-gradient(1100px 420px at 12% -8%, rgba(176, 129, 47, 0.09), transparent 62%),
+    var(--dash-ground) !important;
+}
+
+/* ---------- Header ---------- */
+body.admin-page .admin-header {
+  background: rgba(255, 253, 248, 0.9) !important;
+  border-bottom: 1px solid var(--dash-line) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), var(--dash-shadow-tight) !important;
+  backdrop-filter: blur(14px);
+}
+body.admin-page .admin-brand-text strong { color: var(--dash-ink) !important }
+body.admin-page .admin-brand-text small { color: var(--dash-muted) !important }
+body.admin-page .admin-brand-monogram {
+  background: var(--dash-brass) !important; color: #fffdf8 !important;
+  box-shadow: 0 2px 6px rgba(176, 129, 47, 0.35) !important;
+}
+body.admin-page .live-pill {
+  color: #2f6b45 !important; background: rgba(47, 107, 69, 0.09) !important;
+  border: 1px solid rgba(47, 107, 69, 0.2) !important;
+}
+body.admin-page .live-dot { background: #3d8a5c !important }
+
+/* ---------- Page intro ---------- */
+body.admin-page .ledger-container { padding-top: 22px }
+body.admin-page .ledger-intro { align-items: flex-end; gap: 14px; margin-bottom: 18px }
+body.admin-page .ledger-kicker {
+  margin: 0 0 6px; color: var(--dash-brass) !important;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase;
+}
+body.admin-page .ledger-intro h1 {
+  margin: 0; color: var(--dash-ink) !important;
+  font-family: var(--font-display); font-size: clamp(2rem, 6vw, 2.6rem);
+  font-weight: 500; letter-spacing: -0.02em; line-height: 1.02;
+}
+body.admin-page .ledger-sub { margin: 8px 0 0; max-width: 46ch; color: var(--dash-muted) !important; font-size: 0.9rem; line-height: 1.45 }
+body.admin-page .ledger-intro-time {
+  padding: 7px 14px; color: var(--dash-ink-soft) !important; background: var(--dash-card);
+  border: 1px solid var(--dash-line); border-radius: 999px; box-shadow: var(--dash-shadow-tight);
+  font-size: 0.78rem; font-weight: 500; white-space: nowrap;
+}
+
+/* ---------- Section headings ---------- */
+body.admin-page .dash-section {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  margin: 26px 0 12px;
+}
+body.admin-page .dash-section h2 {
+  margin: 0; color: var(--dash-ink) !important; font-size: 0.78rem; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
+body.admin-page .dash-section span { color: var(--dash-muted) !important; font-size: 0.78rem }
+
+/* ---------- Metric cards ---------- */
+body.admin-page .bento-grid { gap: 14px }
+body.admin-page .bento-card {
+  background: var(--dash-card) !important;
+  border: 1px solid var(--dash-line) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--dash-shadow) !important;
+  color: var(--dash-ink) !important;
+}
+body.admin-page .bento-label {
+  color: var(--dash-muted) !important; font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.11em; text-transform: uppercase;
+}
+body.admin-page .bento-metric-val strong {
+  color: var(--dash-ink) !important; font-family: var(--font-display);
+  font-size: clamp(2.4rem, 9vw, 3rem); font-weight: 500; letter-spacing: -0.02em;
+}
+body.admin-page .bento-subtext, body.admin-page .bento-sync-desc { color: var(--dash-muted) !important; font-size: 0.82rem }
+body.admin-page .bento-icon-badge {
+  color: var(--dash-brass) !important; background: var(--dash-brass-soft) !important;
+  border: 1px solid rgba(176, 129, 47, 0.18) !important;
+}
+body.admin-page .sheet-link { color: var(--dash-brass) !important; font-weight: 600 }
+body.admin-page .status-pulse-dot { background: #3d8a5c !important }
+body.admin-page .venue-mini-chip {
+  color: var(--dash-ink-soft) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; font-weight: 500;
+}
+
+/* ---------- Controls ---------- */
+body.admin-page .controls-panel {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 18px !important; box-shadow: var(--dash-shadow) !important; padding: 14px !important;
+}
+body.admin-page .filter-pills-scroll { gap: 8px }
+body.admin-page .search-input-shell {
+  background: var(--dash-card-soft) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 12px !important; box-shadow: inset 0 1px 2px rgba(58, 45, 30, 0.06) !important;
+}
+body.admin-page .search-input-shell input { color: var(--dash-ink) !important }
+body.admin-page .search-input-shell input::placeholder { color: #8b9187 !important }
+body.admin-page .search-input-shell svg { color: var(--dash-muted) !important }
+
+/* ---------- Collapsible programme panels ---------- */
+body.admin-page .customer-report {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 16px !important; box-shadow: var(--dash-shadow-tight) !important;
+  margin-bottom: 10px;
+}
+body.admin-page .customer-report > summary {
+  color: var(--dash-ink) !important; font-size: 0.82rem; font-weight: 650;
+  letter-spacing: 0.02em; text-transform: none; padding: 14px 4px;
+}
+body.admin-page .customer-report[open] > summary { border-bottom: 1px solid var(--dash-line); padding-bottom: 10px }
+body.admin-page .customer-report-entry {
+  border-bottom: 1px solid var(--dash-line) !important; color: var(--dash-ink-soft) !important; font-size: 0.85rem;
+}
+body.admin-page .customer-report-entry li { color: var(--dash-ink-soft) !important }
+body.admin-page .customer-report-filter {
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; border-radius: 10px !important;
+}
+
+/* ---------- Ledger table ---------- */
+body.admin-page .table-container {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 18px !important; box-shadow: var(--dash-shadow) !important; overflow: hidden;
+}
+body.admin-page .luxury-table { background: transparent !important }
+body.admin-page .luxury-table thead th {
+  color: var(--dash-muted) !important; background: var(--dash-card-soft) !important;
+  border-bottom: 1px solid var(--dash-line) !important;
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase;
+  padding: 12px 16px;
+}
+body.admin-page .luxury-table td {
+  color: var(--dash-ink-soft) !important; border-bottom: 1px solid var(--dash-line) !important;
+  padding: 13px 16px; font-size: 0.86rem;
+}
+body.admin-page .luxury-table tbody tr:hover { background: #faf5ec !important }
+body.admin-page .luxury-table .guest-name, body.admin-page .luxury-table strong { color: var(--dash-ink) !important; font-weight: 600 }
+body.admin-page .guest-avatar {
+  background: var(--dash-brass-soft) !important; color: #8a631f !important;
+  border: 1px solid rgba(176, 129, 47, 0.2) !important;
+}
+body.admin-page .outlet-badge {
+  color: var(--dash-ink-soft) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; font-weight: 500;
+}
+
+/* ---------- Mobile guest cards ---------- */
+body.admin-page .guest-card-mobile {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 16px !important; box-shadow: var(--dash-shadow) !important;
+  color: var(--dash-ink) !important; padding: 14px !important;
+}
+body.admin-page .guest-card-mobile .guest-name { color: var(--dash-ink) !important }
+body.admin-page .guest-card-mobile .card-time,
+body.admin-page .guest-card-mobile .card-visit-meta,
+body.admin-page .guest-card-mobile .card-source-meta { color: var(--dash-muted) !important }
+body.admin-page .card-phone-btn, body.admin-page .card-wa-btn {
+  color: var(--dash-ink-soft) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; border-radius: 10px !important;
+}
+
+/* ---------- Reservation cards on the light surface ---------- */
+body.admin-page .admin-reservation-panel {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 18px !important; box-shadow: var(--dash-shadow) !important; color: var(--dash-ink) !important;
+}
+body.admin-page .admin-reservation-panel h2 { color: var(--dash-muted) !important }
+body.admin-page .admin-reservation-panel > p { color: var(--dash-muted) !important }
+body.admin-page .admin-reservation-panel input {
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important;
+}
+body.admin-page .reservation-card {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  box-shadow: var(--dash-shadow) !important; color: var(--dash-ink) !important;
+}
+body.admin-page .res-card__name { color: var(--dash-ink) !important }
+body.admin-page .res-card__sub { color: var(--dash-muted) !important }
+body.admin-page .res-card__facts dd { color: var(--dash-ink-soft) !important }
+body.admin-page .res-card__facts dt { color: #8b9187 !important }
+body.admin-page .res-card__note {
+  color: var(--dash-ink-soft) !important; background: var(--dash-card-soft) !important;
+  border-left-color: rgba(176, 129, 47, 0.6) !important;
+}
+body.admin-page .res-card__history, body.admin-page .res-card__history p { color: var(--dash-muted) !important }
+body.admin-page .res-actions__destructive { border-top-color: var(--dash-line) !important }
+body.admin-page .res-editor {
+  background: var(--dash-card-soft) !important;
+  box-shadow: inset 0 1px 3px rgba(58, 45, 30, 0.1) !important;
+}
+body.admin-page .res-editor__head { color: #8a631f !important }
+body.admin-page .res-editor input[type=text], body.admin-page .res-editor input[type=number] {
+  color: var(--dash-ink) !important; background: var(--dash-card) !important;
+  border: 1px solid var(--dash-line) !important;
+  box-shadow: inset 0 1px 2px rgba(58, 45, 30, 0.08) !important;
+}
+body.admin-page .res-editor .res-field > span { color: #8b9187 !important }
+body.admin-page .res-editor .res-field__hint { color: var(--dash-muted) !important }
+body.admin-page .res-switch__track {
+  background: #e6dfd2 !important;
+  box-shadow: inset 1px 1px 3px rgba(58, 45, 30, 0.18) !important;
+}
+body.admin-page .res-switch__track > span {
+  background: linear-gradient(145deg, #fffdf8, #efe7d9) !important;
+  box-shadow: 0 1px 2px rgba(58, 45, 30, 0.25) !important;
+}
+body.admin-page .res-switch input:checked + .res-switch__track { background: rgba(176, 129, 47, 0.35) !important }
+body.admin-page .res-switch input:checked + .res-switch__track > span {
+  background: linear-gradient(145deg, #d9ab5f, #b0812f) !important;
+}
+body.admin-page .res-switch__text b { color: var(--dash-ink) !important }
+body.admin-page .res-switch__text small { color: var(--dash-muted) !important }
+body.admin-page .res-action--primary {
+  color: #7d5817 !important; background: var(--dash-card) !important;
+  border-color: rgba(176, 129, 47, 0.45) !important;
+  box-shadow: 0 1px 2px rgba(58, 45, 30, 0.1), 0 3px 8px rgba(176, 129, 47, 0.16) !important;
+}
+body.admin-page .res-action--secondary {
+  color: var(--dash-ink-soft) !important; background: var(--dash-card-soft) !important;
+  box-shadow: 0 1px 2px rgba(58, 45, 30, 0.08) !important;
+}
+body.admin-page .res-action--destructive {
+  color: #a2413c !important; background: var(--dash-card) !important;
+  box-shadow: 0 1px 2px rgba(58, 45, 30, 0.08) !important;
+}
+
+/* ---------- Loyalty desk panels ---------- */
+body.admin-page .desk-panel {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 16px !important; box-shadow: var(--dash-shadow) !important; color: var(--dash-ink) !important;
+}
+body.admin-page .desk-panel h2, body.admin-page .sub-head { color: var(--dash-ink) !important }
+body.admin-page .desk-panel label { color: #8b9187 !important }
+body.admin-page .desk-panel input, body.admin-page .desk-panel select, body.admin-page .desk-panel textarea {
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; border-radius: 10px !important;
+}
+body.admin-page .form-note, body.admin-page .hint, body.admin-page .rules-line,
+body.admin-page .empty-note, body.admin-page .guest-meta { color: var(--dash-muted) !important }
+body.admin-page .count-chip {
+  color: #8a631f !important; background: var(--dash-brass-soft) !important;
+  border: 1px solid rgba(176, 129, 47, 0.2) !important;
+}
+body.admin-page .guest-list li, body.admin-page .offer-list li, body.admin-page .event-list li {
+  color: var(--dash-ink-soft) !important; border-bottom: 1px solid var(--dash-line) !important;
+}
+body.admin-page .action-card {
+  background: var(--dash-card-soft) !important; border: 1px solid var(--dash-line) !important;
+  border-radius: 14px !important;
+}
+body.admin-page .action-card h3 { color: var(--dash-ink) !important }
+body.admin-page .balance { color: #8a631f !important }
+body.admin-page .code-banner {
+  color: #2f6b45 !important; background: rgba(47, 107, 69, 0.08) !important;
+  border: 1px solid rgba(47, 107, 69, 0.18) !important;
+}
+
+/* ---------- Sign-in screen ---------- */
+body.admin-page .login-view {
+  background:
+    radial-gradient(circle at 50% 12%, rgba(176, 129, 47, 0.12), transparent 42%),
+    var(--dash-ground) !important;
+}
+body.admin-page .login-card {
+  background: var(--dash-card) !important; border: 1px solid var(--dash-line) !important;
+  box-shadow: var(--dash-shadow) !important; color: var(--dash-ink) !important;
+  backdrop-filter: none !important;
+}
+body.admin-page .login-card h2 { color: var(--dash-ink) !important }
+body.admin-page .login-copy, body.admin-page .back-link { color: var(--dash-muted) !important }
+body.admin-page .field-group label { color: #8b9187 !important }
+body.admin-page .field-group input {
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important;
+}
+
+/* ---------- Status toast ---------- */
+body.admin-page .status-toast {
+  color: var(--dash-ink) !important; background: var(--dash-card) !important;
+  border: 1px solid var(--dash-line) !important; box-shadow: var(--dash-shadow) !important;
+}
+
+@media (max-width: 640px) {
+  body.admin-page .ledger-intro { align-items: flex-start; flex-direction: column; gap: 10px }
+  body.admin-page .dash-section { margin: 22px 0 10px }
+}
+
+/* Programme panels read as accordion rows, not buttons. */
+body.admin-page .customer-report > summary {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 2px !important; background: none !important; background-image: none !important;
+  border: 0 !important; box-shadow: none !important; border-radius: 0 !important;
+  text-shadow: none !important; cursor: pointer;
+}
+body.admin-page .customer-report > summary::marker { color: var(--dash-brass) }
+body.admin-page .customer-report > summary:hover { color: var(--dash-brass) !important }
+body.admin-page .customer-report[open] > summary { border-bottom: 1px solid var(--dash-line) !important; padding-bottom: 12px !important }
+body.admin-page .admin-reservation-panel { margin: 0 0 18px !important }
+body.admin-page #ledger-section-head { margin-top: 30px }
+
+/* Match the dark variant's specificity so the light card colours win. */
+body.admin-page .reservation-card .res-action--primary{
+  color:#7d5817 !important;background:var(--dash-card) !important;background-image:none !important;
+  border:1px solid rgba(176,129,47,.45) !important;
+  box-shadow:0 1px 2px rgba(58,45,30,.1),0 3px 8px rgba(176,129,47,.16) !important;
+}
+body.admin-page .reservation-card .res-action--secondary{
+  color:var(--dash-ink-soft) !important;background:var(--dash-card-soft) !important;background-image:none !important;
+  border:1px solid var(--dash-line) !important;box-shadow:0 1px 2px rgba(58,45,30,.08) !important;
+}
+body.admin-page .reservation-card .res-action--destructive{
+  color:#a2413c !important;background:var(--dash-card) !important;background-image:none !important;
+  border:1px solid rgba(162,65,60,.22) !important;box-shadow:0 1px 2px rgba(58,45,30,.08) !important;
+}
+body.admin-page .reservation-card .res-action:active{box-shadow:inset 0 2px 4px rgba(58,45,30,.16) !important}
+body.admin-page .res-card__status{
+  color:#8a631f !important;background:rgba(176,129,47,.14) !important;border:1px solid rgba(176,129,47,.3) !important;
+}
+body.admin-page .res-card__status[data-status="confirmed"]{color:#2f6b45 !important;background:rgba(47,107,69,.12) !important;border-color:rgba(47,107,69,.28) !important}
+body.admin-page .res-card__status[data-status="arrived"]{color:#2b5b8a !important;background:rgba(43,91,138,.1) !important;border-color:rgba(43,91,138,.25) !important}
+body.admin-page .res-card__status[data-status="declined"],body.admin-page .res-card__status[data-status="cancelled"],body.admin-page .res-card__status[data-status="no-show"]{color:#a2413c !important;background:rgba(162,65,60,.1) !important;border-color:rgba(162,65,60,.25) !important}

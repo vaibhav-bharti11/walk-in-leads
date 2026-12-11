@@ -138,7 +138,8 @@ body details.bento-card > summary::marker { color: var(--neu-accent); }
 body .select-skin-trigger { border-radius: 12px !important; }
 
 /* Light ground: cream cards get cream raised buttons with a soft dark shadow. */
-body.reservation-page {
+body.reservation-page,
+body.admin-page {
   --neu-surface: #fffdf8;
   --neu-surface-soft: rgba(255, 255, 255, 0.95);
   --neu-dark: rgba(38, 28, 22, 0.16);

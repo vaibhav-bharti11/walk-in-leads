@@ -16,8 +16,10 @@
   const list=document.createElement('div');
   panel.append(heading,help);
   panel.append(search,dateField,refresh,status,list);
+  const ledgerHead=document.querySelector('#ledger-section-head');
   const customerReport=document.querySelector('#customer-report');
-  if(customerReport) customerReport.insertAdjacentElement('afterend',panel);
+  if(ledgerHead) ledgerHead.insertAdjacentElement('beforebegin',panel);
+  else if(customerReport) customerReport.insertAdjacentElement('afterend',panel);
   else host.append(panel);
 
   let records=[];
