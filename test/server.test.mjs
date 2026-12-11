@@ -47,7 +47,7 @@ async function request(url, options = {}) {
   });
 }
 
-test('matches customers across outlets, protects name-only lookups and reports repeat visits', async () => {
+test('matches customers across outlets, answers the public check-in with a name only, and reports repeat visits to the dashboard', async () => {
   const app = await startTestApp();
   try {
     for (const [mobile, outlet, date, pax] of [
@@ -69,15 +69,11 @@ test('matches customers across outlets, protects name-only lookups and reports r
     };
     assert.deepEqual(await lookup({ name: 'Ad' }), []);
     assert.deepEqual(await lookup({ mobile: '98765' }), []);
+    // The public check-in page is told a name and nothing else: no number, no visits, no outlets.
     const hints = await lookup({ name: '  ADITI   sharma ' });
-    assert.equal(hints.length, 2);
-    assert.ok(hints.every((item) => !item.mobile && !item.visits && item.masked_mobile));
+    assert.deepEqual(hints, [{ name: 'Aditi Sharma' }]);
     const matches = await lookup({ mobile: '+91 98765 43210' });
-    assert.equal(matches.length, 1);
-    assert.equal(matches[0].visit_count, 2);
-    assert.deepEqual(matches[0].visits.map((visit) => [visit.outlet, visit.visit_date, visit.pax]), [
-      ['Kampai', '2026-10-08', 2], ['Basque', '2026-10-01', 4],
-    ]);
+    assert.deepEqual(matches, [{ name: 'Aditi Sharma' }]);
     assert.equal((await fetch(`${app.baseUrl}/api/admin/customers`)).status, 401);
     const signIn = async (username, password) => (await request(`${app.baseUrl}/api/admin/login`, {
       method: 'POST', json: { username, password },
@@ -186,7 +182,7 @@ test('dashboard summary returns aggregate fields without guest identity', async 
   }
 });
 
-test('phone Check can return a safe reservation match for the unified popup', async () => {
+test('booking matching is staff-only and returns no token or history', async () => {
   const app = await startTestApp();
   try {
     const future = new Date(Date.now() + 2 * 86400000);
@@ -198,7 +194,16 @@ test('phone Check can return a safe reservation match for the unified popup', as
       date, time: '23:30', referral: 'google', request_id: 'lookup-test-123456',
     } });
     assert.equal(created.status, 201);
-    const response = await request(`${app.baseUrl}/api/reservations/match`, { method: 'POST', json: {
+    // A guest's booking details are no longer public: the check-in page is told a name only.
+    const anonymous = await request(`${app.baseUrl}/api/reservations/match`, { method: 'POST', json: {
+      mobile: '9876543210', outlet: 'Kampai', date,
+    } });
+    assert.equal(anonymous.status, 401);
+    const login = await request(`${app.baseUrl}/api/admin/login`, { method: 'POST', json: {
+      username: 'avantika', password: 'correct horse battery staple',
+    } });
+    const cookie = login.headers.get('set-cookie').split(';', 1)[0];
+    const response = await request(`${app.baseUrl}/api/reservations/match`, { method: 'POST', headers: { cookie }, json: {
       mobile: '9876543210', outlet: 'Kampai', date,
     } });
     assert.equal(response.status, 200);
@@ -208,7 +213,7 @@ test('phone Check can return a safe reservation match for the unified popup', as
     assert.equal(reservations[0].referral, 'google');
     assert.equal('token' in reservations[0], false);
     assert.equal('history' in reservations[0], false);
-    const none = await request(`${app.baseUrl}/api/reservations/match`, { method: 'POST', json: {
+    const none = await request(`${app.baseUrl}/api/reservations/match`, { method: 'POST', headers: { cookie }, json: {
       mobile: '9876543210', outlet: 'Basque', date,
     } });
     assert.deepEqual((await none.json()).reservations, []);
@@ -239,7 +244,7 @@ test('blocks same-day group duplicates across outlets but allows solo and later-
     ]);
     assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
     const matched = await request(`${app.baseUrl}/api/customers/match`, { method: 'POST', json: { mobile: '9876543210' } });
-    assert.equal((await matched.json()).customers[0].visit_count, 4);
+    assert.deepEqual(await matched.json(), { customers: [{ name: 'Aditi Sharma' }], known_name: 'Aditi Sharma' });
   } finally {
     await app.close();
   }

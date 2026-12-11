@@ -459,6 +459,9 @@ export function createApp({
         return json(response,200,{reservation:visible});
       }
       if (url.pathname === '/api/reservations/match' && request.method === 'POST') {
+        // This answers with a guest's booking details, so it is staff-only: the public check-in page
+        // learns a name and nothing else, and no longer calls it.
+        if (!authorized(request)) return json(response,401,{error:'Admin sign-in required.'});
         if (!reservations) return json(response,503,{error:'Reservations unavailable.'});
         const input = await readJson(request);
         let mobile = String(input.mobile || '').replace(/\D/g,'');
@@ -533,15 +536,17 @@ export function createApp({
             programme = { name: detail.guest.name, enrolled_at: detail.guest.created_at, outlet: detail.guest.outlet || null };
           }
         }
-        const visible = authorised || hasMobile;
+        const known = customers[0]?.name || bookings[0]?.name || programme?.name || null;
+        // The guest page is public: a matched number is answered with the name and nothing else,
+        // so no visits, bookings, membership or contact details ever travel to it.
+        if (!authorised) {
+          return json(response, 200, { customers: known ? [{ name: known }] : [], known_name: known });
+        }
         return json(response, 200, {
-          customers: visible ? customers : customers.map((customer) => ({
-            name: customer.name, masked_mobile: `••••••${customer.mobile.slice(-4)}`,
-          })),
-          // Bookings and programme membership are only returned to the caller who supplied that number.
-          reservations: visible ? bookings : [],
-          loyalty: visible ? programme : null,
-          known_name: customers[0]?.name || bookings[0]?.name || programme?.name || null,
+          customers,
+          reservations: hasMobile ? bookings : [],
+          loyalty: hasMobile ? programme : null,
+          known_name: known,
           searched: 'every outlet',
         });
       }

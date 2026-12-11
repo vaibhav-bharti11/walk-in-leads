@@ -243,7 +243,7 @@ test('a server needs both super admin values: one alone creates no login at all'
 });
 
 
-test('a number known only from a booking is found by the guest check, at any outlet', async () => {
+test('the public guest check answers with a name and nothing else, but still finds every source', async () => {
   const app = await startApp();
   try {
     // A booking at Basque, never checked in, so it exists in reservations and nowhere else.
@@ -253,25 +253,65 @@ test('a number known only from a booking is found by the guest check, at any out
     });
     assert.equal(booked.status, 201);
 
-    // The guest page asks with the number alone, no outlet: the booking must still come back.
-    const lookup = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9907467933' } }).then((r) => r.json());
-    assert.equal(lookup.customers.length, 0);
-    assert.equal(lookup.reservations.length, 1);
-    assert.equal(lookup.reservations[0].outlet, 'Basque');
-    assert.equal(lookup.reservations[0].pax, 4);
-    assert.equal(lookup.known_name, 'Booking Only');
+    // The guest page asks with the number alone, no outlet: the booking must still be found.
+    const publicLookup = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9907467933' } });
+    const publicBody = await publicLookup.json();
+    assert.deepEqual(Object.keys(publicBody).sort(), ['customers', 'known_name']);
+    assert.deepEqual(publicBody.customers, [{ name: 'Booking Only' }]);
+    assert.deepEqual(Object.keys(publicBody.customers[0]), ['name']);
+    assert.equal(publicBody.known_name, 'Booking Only');
+    // Nothing about visits, bookings, membership or the number itself travels to the public page.
+    assert.equal(JSON.stringify(publicBody).includes('9907467933'), false);
+    assert.equal(JSON.stringify(publicBody).includes('Basque'), false);
 
     // A different number gets nothing.
     const other = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9811100099' } }).then((r) => r.json());
-    assert.equal(other.reservations.length, 0);
-    assert.equal(other.known_name, null);
+    assert.deepEqual(other, { customers: [], known_name: null });
 
-    // The loyalty desk finds the same guest from the booking and enrols them.
+    // A guest enrolled at the desk, with no walk-in and no booking, is still recognised.
     const cookie = await app.signIn('avantika', 'group password');
+    await json(`${app.baseUrl}/api/admin/loyalty/guest`, {
+      method: 'POST',
+      headers: { cookie },
+      body: { name: 'Programme Only', mobile: '9811122299', outlet: 'Kampai' },
+    });
+    const programmeOnly = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', body: { mobile: '9811122299' } }).then((r) => r.json());
+    assert.deepEqual(programmeOnly.customers, [{ name: 'Programme Only' }]);
+
+    // The signed-in dashboard still gets the full picture.
+    const staff = await json(`${app.baseUrl}/api/customers/match`, { method: 'POST', headers: { cookie }, body: { mobile: '9907467933' } }).then((r) => r.json());
+    assert.equal(staff.reservations.length, 1);
+    assert.equal(staff.reservations[0].outlet, 'Basque');
+    assert.equal(staff.reservations[0].pax, 4);
+
+    // The loyalty desk finds the booking-only guest and enrols them from it.
     const guest = await json(`${app.baseUrl}/api/admin/loyalty/guest?mobile=9907467933`, { headers: { cookie } }).then((r) => r.json());
     assert.equal(guest.guest.name, 'Booking Only');
     assert.equal(guest.guest.source, 'reservation');
     assert.equal(guest.enrolledFromLedger, true);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test('booking details are staff-only: the old public match endpoint now needs a sign-in', async () => {
+  const app = await startApp();
+  try {
+    const booked = await json(`${app.baseUrl}/api/reservations`, {
+      method: 'POST',
+      body: { venue: 'basque', name: 'Staff Only', mobile: '9811100077', pax: 2, date: dayShift(2), time: '19:00', request_id: 'round2-staff-only-request' },
+    }).then((r) => r.json());
+    const body = { mobile: '9811100077', outlet: 'Basque', date: dayShift(2) };
+
+    const anonymous = await json(`${app.baseUrl}/api/reservations/match`, { method: 'POST', body });
+    assert.equal(anonymous.status, 401);
+    assert.equal((await anonymous.text()).includes('Staff Only'), false);
+
+    const cookie = await app.signIn('avantika', 'group password');
+    const staff = await json(`${app.baseUrl}/api/reservations/match`, { method: 'POST', headers: { cookie }, body }).then((r) => r.json());
+    assert.equal(staff.reservations.length, 1);
+    assert.equal(staff.reservations[0].id, booked.reservation.id);
   } finally {
     await app.close();
   }

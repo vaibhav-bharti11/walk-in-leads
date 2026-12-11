@@ -3,6 +3,9 @@ const form = document.querySelector('#lead-form');
 const nameInput = document.querySelector('#guest-name');
 const mobileInput = document.querySelector('#guest-mobile');
 const customerCheckButton = document.querySelector('#check-customer');
+const customerCheckStatus = document.querySelector('#customer-check-status');
+let lastLookupDigits = '';
+let lookupTimer = null;
 const paxInput = document.querySelector('#guest-pax');
 const visitDateInput = document.querySelector('#visit-date');
 const tableNumberInput = document.querySelector('#table-number');
@@ -163,6 +166,15 @@ function mobileDigits() {
   return digits;
 }
 
+function setCheckStatus(message, { retry = false } = {}) {
+  if (!customerCheckStatus) return;
+  customerCheckStatus.textContent = message || '';
+  customerCheckStatus.hidden = !message;
+  customerCheckStatus.classList.toggle('is-busy', Boolean(message) && !retry);
+  // The button is only a fallback: it appears when a check could not finish, never otherwise.
+  if (customerCheckButton) customerCheckButton.hidden = !retry;
+}
+
 function setError(input, message) {
   const target = document.querySelector(`#${input.getAttribute('aria-describedby')}`);
   target.textContent = message;
@@ -236,7 +248,9 @@ function clearCustomerLookup() {
   lookupController?.abort();
   lookupVersion += 1;
   checkInProgress = false;
-  customerCheckButton.disabled = false;
+  lastLookupDigits = '';
+  setCheckStatus('');
+  if (customerCheckButton) customerCheckButton.disabled = false;
   customerHints.hidden = true;
   customerHints.replaceChildren();
   if (customerDialog.open) customerDialog.close();
@@ -284,8 +298,11 @@ async function lookupCustomer() {
   }
   setError(mobileInput, '');
   const version = lookupVersion;
+  const digits = mobileDigits();
+  lastLookupDigits = digits;
   checkInProgress = true;
-  customerCheckButton.disabled = true;
+  if (customerCheckButton) customerCheckButton.disabled = true;
+  setCheckStatus('Checking this number…');
   lookupController = new AbortController();
   try {
     const request = (path, body) => fetch(path, {
@@ -297,115 +314,57 @@ async function lookupCustomer() {
     if (!customerResponse.ok) throw new Error('Lookup unavailable');
     const payload = await customerResponse.json();
     const customers = payload.customers || [];
-    const bookings = payload.reservations || [];
-    const programme = payload.loyalty || null;
     if (version !== lookupVersion || checkInView.hidden || submitButton.classList.contains('is-loading')) return;
     customerMatches.replaceChildren();
 
-    // One card per number, whoever they are: a returning guest, a guest known only from a booking,
-    // or both. The shape never changes; where it was found is a quiet line inside the card.
-    const cards = customers.map((customer) => ({
-      name: customer.name,
-      mobile: customer.mobile,
-      visits: customer.visits || [],
-      outlets: customer.outlets || [],
-      bookings: bookings.filter((booking) => !booking.mobile || booking.mobile === customer.mobile),
-      programme,
-    }));
-    if (!cards.length && bookings.length) {
-      cards.push({
-        name: payload.known_name || bookings[0].name || 'Guest',
-        mobile: mobileDigits(),
-        visits: [],
-        outlets: [...new Set(bookings.map((booking) => booking.outlet))],
-        bookings,
-        programme,
-      });
-    }
-    if (!cards.length && programme) {
-      cards.push({
-        name: programme.name,
-        mobile: mobileDigits(),
-        visits: [],
-        outlets: programme.outlet ? [programme.outlet] : [],
-        bookings: [],
-        programme,
-      });
-    }
-    checkedCustomer = cards[0] ? { mobile: cards[0].mobile, visits: cards[0].visits } : null;
-    customerDialogTitle.textContent = cards.length ? 'Existing customer' : 'New customer';
-    customerDialogCopy.textContent = cards.length
-      ? 'Use the saved customer details below, or enter the guest’s own details.'
+    // The public page is told a name and nothing else, so the card is one line and one button.
+    // Visits, bookings and programme membership stay on the staff side, in the dashboard.
+    const found = customers
+      .map((customer) => customer.name)
+      .filter(Boolean)
+      .slice(0, 3);
+    checkedCustomer = null;
+    customerDialogTitle.textContent = found.length ? 'Existing customer' : 'New customer';
+    customerDialogCopy.textContent = found.length
+      ? 'This number is already on our list. Use the saved name, or enter the guest’s own details.'
       : 'No previous visit was found. If this guest has a reservation, use it to autofill the form.';
-    if (!cards.length) {
+    if (!found.length) {
       const section = document.createElement('section');
       section.className = 'customer-match';
       const heading = document.createElement('h3'); heading.textContent = 'No previous customer record';
       const copy = document.createElement('p'); copy.textContent = 'This number will create a new customer record when the visit is saved.';
       section.append(heading, copy); customerMatches.append(section);
     }
-    for (const card of cards) {
+    for (const name of found) {
       const section = document.createElement('section');
       section.className = 'customer-match';
       const heading = document.createElement('h3');
-      heading.textContent = `${card.name} · ${card.mobile}`;
-      const count = document.createElement('p');
-      const visitsLine = `${card.visits.length} previous ${card.visits.length === 1 ? 'visit' : 'visits'} across ${card.outlets.length} ${card.outlets.length === 1 ? 'outlet' : 'outlets'}`;
-      const bookingLine = card.bookings.length
-        ? ` · ${card.bookings.length} ${card.bookings.length === 1 ? 'booking' : 'bookings'}` : '';
-      count.textContent = visitsLine + bookingLine;
-      const list = document.createElement('ul');
-      for (const visit of card.visits) {
-        const item = document.createElement('li');
-        item.textContent = visitDescription(visit);
-        list.append(item);
-      }
-      for (const booking of card.bookings) {
-        const item = document.createElement('li');
-        const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${booking.date}T00:00:00`));
-        item.textContent = `${booking.outlet} · ${when} · ${booking.time} · ${booking.pax} guests · ${String(booking.status || '').toUpperCase()}`;
-        list.append(item);
-      }
-      if (card.programme) {
-        const item = document.createElement('li');
-        const since = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(card.programme.enrolled_at));
-        item.textContent = `In the loyalty programme since ${since}`;
-        list.append(item);
-      }
-      const source = document.createElement('p');
-      source.className = 'customer-match-source';
-      const places = [];
-      if (card.visits.length) places.push('Guest ledger');
-      if (card.bookings.length) places.push('Reservations');
-      if (card.programme) places.push('Loyalty programme');
-      source.textContent = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places.at(-1)}` : places[0] || 'Guest ledger';
+      heading.textContent = name;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'primary-action liquid-button';
-      button.textContent = 'Use these customer details';
+      button.textContent = 'Use this name';
       button.addEventListener('click', () => {
-        autofillCustomer({ name: card.name, mobile: card.mobile });
-        // Party size comes from the booking for this visit when there is one, else the nearest booking.
-        const forThisVisit = card.bookings.find((booking) => booking.date === visitDateInput.value && booking.outlet === outletSelect.value);
-        const fromBooking = forThisVisit || card.bookings[0];
-        if (fromBooking && fromBooking.pax) paxInput.value = fromBooking.pax;
+        autofillCustomer({ name, mobile: mobileDigits() });
         validate();
         customerDialog.close();
         paxInput.focus();
       });
-      section.append(heading, count, list, source, button);
+      section.append(heading, button);
       customerMatches.append(section);
     }
+    setCheckStatus('');
     if (!customerDialog.open) customerDialog.showModal();
   } catch (error) {
     if (error.name !== 'AbortError' && version === lookupVersion) {
       customerHints.textContent = 'Previous visits could not be checked. You can still enter details and save this visit.';
       customerHints.hidden = false;
+      setCheckStatus('Could not check this number.', { retry: true });
     }
   } finally {
     if (version === lookupVersion) {
       checkInProgress = false;
-      customerCheckButton.disabled = false;
+      if (customerCheckButton) customerCheckButton.disabled = false;
       validate();
       // A lookup never leaves validation messages behind, whatever the rest of the form holds.
       for (const field of [nameInput, paxInput, visitDateInput, tableNumberInput, customSourceInput]) setError(field, '');
@@ -414,6 +373,30 @@ async function lookupCustomer() {
 }
 
 customerCheckButton.addEventListener('click', lookupCustomer);
+
+// The check runs itself once a whole number is in: typed, pasted, or pasted with +91 in front.
+// It fires once per number, not on every keystroke, and any edit after a result clears that result.
+mobileInput.addEventListener('input', () => {
+  const digits = mobileDigits();
+  clearTimeout(lookupTimer);
+  if (digits.length === 10) {
+    if (digits === lastLookupDigits) return;
+    lookupTimer = setTimeout(() => {
+      if (mobileDigits() === digits && !checkInProgress) lookupCustomer();
+    }, 400);
+    return;
+  }
+  if (!lastLookupDigits) return;
+  // Fewer than ten digits now: whatever is on screen belongs to a number that is no longer there.
+  lastLookupDigits = '';
+  lookupVersion += 1;
+  lookupController?.abort();
+  if (customerDialog.open) customerDialog.close();
+  customerMatches.replaceChildren();
+  customerHints.hidden = true;
+  setCheckStatus('');
+});
+
 mobileInput.addEventListener('input', () => {
   clearCustomerLookup();
   checkedCustomer = null;
