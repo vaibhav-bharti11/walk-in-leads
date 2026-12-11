@@ -132,3 +132,10 @@ textarea { resize: vertical; line-height: 1.45; }
   .desk-header { flex-wrap: wrap; }
   .balance { font-size: 1.35rem; }
 }
+
+/* Inside the CRM the loyalty section follows the ledger card, not a page of its own. */
+.loyalty-panel { margin-top: 12px; }
+.loyalty-panel .desk-panel { margin-top: 12px; background: rgba(255, 255, 255, 0.02); }
+.loyalty-panel .rules-line { margin-top: 0; }
+.loyalty-panel .outlet-pills { margin-top: 12px; }
+.customer-report summary.bento-label { cursor: pointer; }

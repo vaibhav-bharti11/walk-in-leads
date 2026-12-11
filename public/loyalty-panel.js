@@ -26,22 +26,11 @@ async function api(path, options = {}) {
     ...options,
   });
   if (response.status === 401) {
-    showLogin();
-    throw new Error('Please sign in.');
+    throw new Error('Sign in to the guest ledger first.');
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || 'Something went wrong.');
   return body;
-}
-
-function showLogin() {
-  $('#login-view').hidden = false;
-  $('#desk-view').hidden = true;
-}
-
-function showDesk() {
-  $('#login-view').hidden = true;
-  $('#desk-view').hidden = false;
 }
 
 function note(node, message, isError = false) {
@@ -237,39 +226,11 @@ async function load() {
     return option;
   }));
   if (state.outlet) select.value = state.outlet;
-  showDesk();
 }
 
 function currentOutlet(guest) {
   return state.outlet || (guest && guest.outlet) || state.allowedOutlets[0];
 }
-
-$('#login-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  note($('#login-error'), '');
-  try {
-    const response = await fetch('/api/admin/login', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: form.username.value, password: form.password.value }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      throw new Error(body.error || 'That password is not correct.');
-    }
-    form.reset();
-    await load();
-  } catch (error) {
-    note($('#login-error'), error.message, true);
-  }
-});
-
-$('#sign-out').addEventListener('click', async () => {
-  await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
-  showLogin();
-});
 
 $('#search-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -389,4 +350,42 @@ $('#settings-form').addEventListener('submit', async (event) => {
   }
 });
 
-load().catch(() => showLogin());
+let lastVisible = false;
+
+function syncOutletFromLedger() {
+  const ledgerFilter = document.querySelector('#outlet-filter');
+  if (ledgerFilter && ledgerFilter.value && state.allowedOutlets.includes(ledgerFilter.value)) {
+    state.outlet = ledgerFilter.value;
+  }
+}
+
+async function refresh() {
+  syncOutletFromLedger();
+  try {
+    await load();
+  } catch (error) {
+    // Signed out or offline; the CRM owns the sign-in.
+  }
+}
+
+function watchDashboard() {
+  const dashboard = document.querySelector('#dashboard-view');
+  const visible = Boolean(dashboard && !dashboard.hidden);
+  if (visible && !lastVisible) refresh();
+  lastVisible = visible;
+}
+
+setInterval(watchDashboard, 1000);
+
+const section = document.querySelector('#loyalty-report');
+if (section) section.addEventListener('toggle', () => { if (section.open) refresh(); });
+
+const navLink = document.querySelector('#loyalty-nav-link');
+if (navLink && section) {
+  navLink.addEventListener('click', (event) => {
+    event.preventDefault();
+    section.open = true;
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    refresh();
+  });
+}

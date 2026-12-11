@@ -11,7 +11,9 @@
     <script src="/vendor/gsap.min.js" defer></script>
     <script src="/admin.js?v=16" defer></script>
     <link rel="stylesheet" href="/reservations.css?v=2">
+    <link rel="stylesheet" href="/loyalty.css?v=2">
     <script src="/reservation-panel.js?v=5" defer></script>
+    <script src="/loyalty-panel.js?v=1" defer></script>
   </head>
   <body class="admin-page">
     <main>
@@ -63,7 +65,7 @@
               <span class="live-dot" aria-hidden="true"></span>
               <span class="live-text">Live Ledger</span>
             </div>
-            <a class="header-action-btn" href="/loyalty" title="Open the loyalty desk">
+            <a id="loyalty-nav-link" class="header-action-btn" href="#loyalty-report" title="Open the loyalty programme">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>
               <span class="btn-text">Loyalty</span>
             </a>
@@ -217,6 +219,110 @@
               <option value="low">3 stars and below</option>
             </select>
             <div id="feedback-report-rows" class="customer-report-rows"></div>
+          </details>
+
+          <details id="loyalty-report" class="bento-card customer-report">
+            <summary class="bento-label">Loyalty programme</summary>
+
+          <div id="loyalty-panel" class="loyalty-panel">
+            <p id="rules-line" class="rules-line"></p>
+            
+                    <nav id="outlet-pills" class="outlet-pills" aria-label="Outlet"></nav>
+            
+                    <section class="desk-panel">
+                      <div class="panel-head">
+                        <h2>Find a guest</h2>
+                        <button id="add-guest-toggle" class="ghost-btn" type="button">+ Add guest</button>
+                      </div>
+                      <form id="search-form" class="inline-form">
+                        <input id="search-input" type="search" inputmode="search" placeholder="Mobile number or name" autocomplete="off">
+                        <button class="solid-btn" type="submit">Search</button>
+                      </form>
+            
+                      <form id="add-guest-form" class="stack-form" hidden>
+                        <div class="row">
+                          <label>Name<input name="name" type="text" required maxlength="80" autocomplete="off"></label>
+                          <label>Mobile<input name="mobile" type="tel" inputmode="numeric" required autocomplete="off"></label>
+                        </div>
+                        <div class="row">
+                          <label>Birthday<input name="birthday" type="date"></label>
+                          <label>Outlet<select name="outlet"></select></label>
+                        </div>
+                        <button class="solid-btn" type="submit">Save guest</button>
+                        <p class="form-note" data-note></p>
+                      </form>
+            
+                      <ul id="guest-list" class="guest-list"></ul>
+                      <p id="guest-empty" class="empty-note" hidden>No guests here yet. Guests join from the feedback form, or add one above.</p>
+                    </section>
+            
+                    <section id="guest-card" class="desk-panel" hidden>
+                      <div class="panel-head">
+                        <h2 id="guest-name">Guest</h2>
+                        <button id="close-guest" class="ghost-btn" type="button">Close</button>
+                      </div>
+                      <p id="guest-meta" class="guest-meta"></p>
+                      <p id="guest-balance" class="balance"></p>
+            
+                      <div class="action-grid">
+                        <form id="visit-form" class="action-card">
+                          <h3>Log a visit</h3>
+                          <label>Bill amount (₹)<input name="bill_amount" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+                          <p class="hint" data-hint></p>
+                          <button class="solid-btn" type="submit">Add visit &amp; points</button>
+                        </form>
+                        <form id="redeem-form" class="action-card">
+                          <h3>Redeem</h3>
+                          <label>Points<input name="points" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+                          <p class="hint" data-hint></p>
+                          <button class="solid-btn" type="submit">Redeem points</button>
+                        </form>
+                      </div>
+                      <p id="code-banner" class="code-banner" hidden></p>
+                      <p id="card-note" class="form-note" data-note></p>
+            
+                      <h3 class="sub-head">History</h3>
+                      <ul id="event-list" class="event-list"></ul>
+                    </section>
+            
+                    <section class="desk-panel">
+                      <div class="panel-head">
+                        <h2>WhatsApp offers to send</h2>
+                        <span id="offer-count" class="count-chip">0</span>
+                      </div>
+                      <p class="form-note">Tap “Open WhatsApp”, send the message from the outlet's phone, then mark it sent.</p>
+                      <ul id="offer-list" class="offer-list"></ul>
+                      <p id="offer-empty" class="empty-note" hidden>No offers waiting.</p>
+                    </section>
+            
+                    <section class="desk-panel">
+                      <div class="panel-head">
+                        <h2>Programme settings</h2>
+                        <span id="settings-scope-note" class="count-chip"></span>
+                      </div>
+                      <p class="form-note">What the programme gives and how points work. Saving here changes the desk and every new WhatsApp offer, no code needed.</p>
+                      <form id="settings-form" class="stack-form">
+                        <label>Applies to<select name="scope" id="settings-scope"></select></label>
+                        <div class="row">
+                          <label>Rupees per point<input name="rupeesPerPoint" type="number" min="1" step="1"></label>
+                          <label>Value of one point<input name="pointValueRupees" type="number" min="1" step="1"></label>
+                        </div>
+                        <div class="row">
+                          <label>Minimum redemption (points)<input name="minRedeemPoints" type="number" min="1" step="1"></label>
+                          <label>Redemption step (points)<input name="redeemStepPoints" type="number" min="1" step="1"></label>
+                          <label>Points expire after (months)<input name="expiryMonths" type="number" min="1" step="1"></label>
+                        </div>
+                        <div class="row">
+                          <label>Discount line<input name="offerDiscount" type="text" maxlength="120"></label>
+                          <label>Complimentary item line<input name="offerDrink" type="text" maxlength="120"></label>
+                        </div>
+                        <label>WhatsApp offer message<textarea name="offerMessage" rows="4" maxlength="600"></textarea></label>
+                        <p class="form-note">Placeholders you can use: {name} the guest's first name, {outlet}, {discount}, {drink}.</p>
+                        <button class="solid-btn" type="submit">Save settings</button>
+                        <p class="form-note" data-note></p>
+                      </form>
+                    </section>
+          </div>
           </details>
 
           <div id="ledger-status-toast" class="status-toast" role="status" aria-live="polite" hidden>

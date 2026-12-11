@@ -27,8 +27,7 @@ const STATIC_FILES = new Map([
   ['/feedback.js', ['public/feedback.js', 'text/javascript; charset=utf-8']],
   ['/feedback-qr', ['public/feedback-qr.html', 'text/html; charset=utf-8']],
   ['/feedback-qr.js', ['public/feedback-qr.js', 'text/javascript; charset=utf-8']],
-  ['/loyalty', ['public/loyalty.html', 'text/html; charset=utf-8']],
-  ['/loyalty.js', ['public/loyalty.js', 'text/javascript; charset=utf-8']],
+  ['/loyalty-panel.js', ['public/loyalty-panel.js', 'text/javascript; charset=utf-8']],
   ['/loyalty.css', ['public/loyalty.css', 'text/css; charset=utf-8']],
   ['/vendor/qrcode.mjs', ['node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
@@ -266,6 +265,10 @@ export function createApp({
           venues: await store.dailySummary(date),
           generatedAt: new Date().toISOString(),
         });
+      }
+      if (url.pathname === '/loyalty' || url.pathname === '/loyalty/') {
+        response.writeHead(302, { location: '/admin#loyalty-report', 'cache-control': 'no-store' });
+        return response.end();
       }
       if (url.pathname === '/api/feedback-config' && request.method === 'GET') {
         const venue = url.searchParams.get('venue') || '';

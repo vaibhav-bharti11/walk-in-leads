@@ -224,3 +224,21 @@ test('outlet logins change their own offer but not the shared default', async ()
     assert.deepEqual(Object.keys(desk.overview.outlets), ['Kampai']);
   } finally { await t.close(); }
 });
+
+test('loyalty lives inside the CRM behind the one sign-in', async () => {
+  const t = await start();
+  try {
+    const redirect = await fetch(`${t.base}/loyalty`, { redirect: 'manual' });
+    assert.equal(redirect.status, 302);
+    assert.equal(redirect.headers.get('location'), '/admin#loyalty-report');
+    const page = await (await fetch(`${t.base}/admin`)).text();
+    assert.match(page, /id="loyalty-report"/);
+    assert.match(page, /id="loyalty-panel"/);
+    assert.match(page, /\/loyalty-panel\.js/);
+    assert.doesNotMatch(page, /Open Loyalty Desk/);
+    assert.equal((await fetch(`${t.base}/loyalty-panel.js`)).status, 200);
+    assert.equal((await fetch(`${t.base}/loyalty.css`)).status, 200);
+    assert.equal((await fetch(`${t.base}/loyalty.js`)).status, 404);
+    assert.equal((await fetch(`${t.base}/loyalty.html`)).status, 404);
+  } finally { await t.close(); }
+});
