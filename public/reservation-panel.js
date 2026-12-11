@@ -7,12 +7,15 @@
   const heading=document.createElement('h2'); heading.textContent='Reservations';
   const help=document.createElement('p'); help.textContent='Review pending requests, confirm availability and record guest arrivals.';
   const search=document.createElement('input'); search.placeholder='Phone, name or booking reference'; search.setAttribute('aria-label','Search reservations');
-  const date=document.createElement('input'); date.type='date'; date.setAttribute('aria-label','Reservation date');
+  const dateField=document.createElement('label'); dateField.className='res-field';
+  const dateLabel=document.createElement('span'); dateLabel.textContent='Booking date';
+  const date=document.createElement('input'); date.type='date'; date.setAttribute('aria-label','Booking date');
+  dateField.append(dateLabel,date);
   const refresh=document.createElement('button'); refresh.type='button'; refresh.textContent='Check reservations';
   const status=document.createElement('p'); status.setAttribute('role','status');
   const list=document.createElement('div');
   panel.append(heading,help);
-  panel.append(search,date,refresh,status,list);
+  panel.append(search,dateField,refresh,status,list);
   const customerReport=document.querySelector('#customer-report');
   if(customerReport) customerReport.insertAdjacentElement('afterend',panel);
   else host.append(panel);
@@ -36,11 +39,21 @@
       const info=document.createElement('p'); info.textContent=`${r.outlet} · ${r.date} ${r.time} · ${r.pax} booked guests${r.actual_pax?` · ${r.actual_pax} actual`:''}`;
       const details=document.createElement('p'); details.textContent=`${r.mobile} · ${r.id}${r.table_number?` · Table ${r.table_number}`:''}`;
       const notes=document.createElement('p'); notes.textContent=r.notes;
-      const actions=document.createElement('div');
+      const actions=document.createElement('div'); actions.className='res-actions';
+      const primaryGroup=document.createElement('div'); primaryGroup.className='res-actions__primary';
+      const secondaryGroup=document.createElement('div'); secondaryGroup.className='res-actions__secondary';
+      actions.append(primaryGroup,secondaryGroup);
       const editor=document.createElement('div');
       const available={pending:[['confirmed','Confirm'],['arrived','Confirm and mark arrived'],['declined','Decline'],['cancelled','Cancel']],confirmed:[['arrived','Mark arrived'],['cancelled','Cancel'],['no-show','No-show']],arrived:[['seated','Assign table / seated']],seated:[['completed','Complete']]};
+      const SHORT={confirmed:'Confirm',arrived:'Confirm + arrived',declined:'Decline',cancelled:'Cancel',seated:'Seat guest',completed:'Complete','no-show':'No-show'};
+      const PRIMARY=new Set(['confirmed','arrived','seated','completed']);
       for(const [next,label] of available[r.status]||[]) {
-        const b=document.createElement('button'); b.type='button'; b.textContent=label;
+        const b=document.createElement('button'); b.type='button';
+        const primary=PRIMARY.has(next);
+        b.className=`res-action ${primary?'res-action--primary':'res-action--quiet'}`;
+        const full=document.createElement('span'); full.className='res-action-full'; full.textContent=label;
+        const short=document.createElement('span'); short.className='res-action-short'; short.textContent=SHORT[next]||label;
+        b.append(full,short);
         b.onclick=()=>{
           editor.replaceChildren();
           const field=(text,type,value)=>{const label=document.createElement('label'),input=document.createElement('input');input.type=type;input.value=value||'';label.append(text,input);editor.append(label);return input;};
@@ -49,7 +62,7 @@
           if(pax){pax.min='1';pax.max='50';}
           const table=next==='seated'?field('Table number','text'):null;
           const reason=['cancelled','declined'].includes(next)?field('Reason — communicate this to the guest','text'):null;
-          const save=document.createElement('button');save.type='button';save.textContent=`Save: ${label}`;
+          const save=document.createElement('button');save.type='button';save.className='res-action res-action--primary';save.textContent=`Save: ${SHORT[next]||label}`;
           const message=document.createElement('p');message.setAttribute('role','status');editor.append(save,message);
           save.onclick=async()=>{
           const body={id:r.id,version:r.version,status:next,capacity_checked:capacity?.checked,actual_pax:pax?Number(pax.value):undefined,table_number:table?.value,reason:reason?.value};
@@ -62,7 +75,7 @@
             if(isAdmin) document.dispatchEvent(new Event('reservations-changed'));
           } catch(e) {message.textContent=e.message;}finally{save.disabled=false;}
           };
-        }; actions.append(b);
+        }; (primary?primaryGroup:secondaryGroup).append(b);
       }
       const audit=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Booking history';audit.append(summary);
       for(const event of r.history){const p=document.createElement('p');p.textContent=`${event.at} · ${event.actor}: ${event.from} → ${event.to} ${event.reason}`;audit.append(p);}

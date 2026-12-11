@@ -139,3 +139,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .loyalty-panel .rules-line { margin-top: 0; }
 .loyalty-panel .outlet-pills { margin-top: 12px; }
 .customer-report summary.bento-label { cursor: pointer; }
+
+/* Comfortable tap targets inside the CRM section on a phone. */
+.loyalty-panel .outlet-pills button { min-height: 38px; padding: 8px 14px; }
+.loyalty-panel .solid-btn, .loyalty-panel .ghost-btn { min-height: 42px; }

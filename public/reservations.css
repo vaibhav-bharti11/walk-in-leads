@@ -46,3 +46,19 @@
 .incentive-block .booking-form{margin-top:18px;display:grid;gap:16px}
 .incentive-block .booking-form[hidden]{display:none}
 .incentive-block #incentive-result p{margin:14px 0 0;color:var(--muted);font-size:.88rem;line-height:1.5}
+
+/* Reservation actions on a phone: primary actions on one line, destructive ones apart and quieter. */
+.admin-page .res-field{display:grid;gap:6px;min-width:0}
+.admin-page .res-field>span{color:var(--muted-light);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.admin-page .res-actions{display:flex;flex-direction:column;gap:10px;margin:14px 0 6px}
+.admin-page .res-actions__primary,.admin-page .res-actions__secondary{display:flex;flex-wrap:wrap;gap:10px}
+.admin-page .reservation-card .res-action{min-height:44px;padding:0 16px;border-radius:11px;font-weight:650;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;white-space:nowrap}
+.admin-page .reservation-card .res-action--primary{color:#12100f;background:var(--brass);border:1px solid var(--brass)}
+.admin-page .reservation-card .res-action--quiet{color:var(--ink-light);background:transparent;border:1px solid rgba(255,255,255,.32);font-weight:500}
+.admin-page .reservation-card .res-action--quiet:hover{border-color:var(--brass);color:var(--brass)}
+.admin-page .res-action-short{display:none}
+@media(max-width:430px){
+  .admin-page .reservation-card .res-action{flex:1 1 0;min-width:0;padding:0 10px;font-size:.9rem}
+  .admin-page .res-action-full{display:none}
+  .admin-page .res-action-short{display:inline}
+}
