@@ -210,7 +210,9 @@ for (const input of [nameInput, mobileInput, paxInput, visitDateInput, tableNumb
     status.textContent = '';
     validate();
   });
-  input.addEventListener('blur', () => validate({ showErrors: true }));
+  // Leaving a field only refreshes the button; it never paints errors for the rest of the form.
+  // Errors belong to the submit, and a lookup on its own must not show any.
+  input.addEventListener('blur', () => validate());
 }
 
 leadSourceSelect.addEventListener('change', () => {
@@ -218,7 +220,7 @@ leadSourceSelect.addEventListener('change', () => {
   setError(leadSourceSelect, '');
   validate();
 });
-leadSourceSelect.addEventListener('blur', () => validate({ showErrors: true }));
+leadSourceSelect.addEventListener('blur', () => validate());
 updateCustomSource();
 
 const customerDialog = document.querySelector('#customer-match-dialog');
@@ -327,7 +329,6 @@ async function lookupCustomer() {
   const version = lookupVersion;
   checkInProgress = true;
   customerCheckButton.disabled = true;
-  validate();
   lookupController = new AbortController();
   try {
     const request = (path, body) => fetch(path, {
@@ -431,6 +432,8 @@ async function lookupCustomer() {
       checkInProgress = false;
       customerCheckButton.disabled = false;
       validate();
+      // A lookup never leaves validation messages behind, whatever the rest of the form holds.
+      for (const field of [nameInput, paxInput, visitDateInput, tableNumberInput, customSourceInput]) setError(field, '');
     }
   }
 }
