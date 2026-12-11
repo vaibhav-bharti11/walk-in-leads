@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, customerGroups } from './domain.mjs';
 import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, LOYALTY_SHEET_DEFAULT_NAME, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets, syncLoyaltyRows } from './sheets.mjs';
-import { createReservationStore, VENUES } from './reservations.mjs';
+import { createReservationStore, indiaDate, VENUES } from './reservations.mjs';
 import { createFeedbackStore, guestOutcome, normalizeMobile, validateIncentive, visitedQuestion } from './feedback.mjs';
 import { createLoyaltyStore } from './loyalty.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
@@ -125,6 +125,23 @@ function validDate(value) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+// The dashboard's date range, shared by leads, reservations, feedback and the loyalty desk.
+function rangeFromQuery(url) {
+  const from = url.searchParams.get('from') || '';
+  const to = url.searchParams.get('to') || '';
+  if (from && !validDate(from)) return { error: 'Choose a valid start date.' };
+  if (to && !validDate(to)) return { error: 'Choose a valid end date.' };
+  if (from && to && from > to) return { error: 'The start date must be on or before the end date.' };
+  return { from, to };
+}
+
+const istDay = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+
+function inRange(day, { from = '', to = '' }) {
+  if (!day) return false;
+  return (!from || day >= from) && (!to || day <= to);
+}
+
 function createSessionTools(secret) {
   function sign(payload) {
     return createHmac('sha256', secret).update(payload).digest('base64url');
@@ -172,6 +189,8 @@ export function createApp({
   leadStore,
   adminPassword,
   companyPasswords = {},
+  // A second, higher sign-in. It exists only when SUPER_ADMIN_PASSWORD is set on the server.
+  superAdmin = {},
   sessionSecret,
   secureCookies = true,
   googleSheetId = process.env.GOOGLE_SHEET_ID,
@@ -205,8 +224,13 @@ export function createApp({
     ['basque', { password: companyPasswords.basque, scope: 'basque' }],
     ['embassy', { password: companyPasswords.embassy, scope: 'embassy' }],
   ].filter(([, credential]) => credential.password));
+  if (superAdmin && superAdmin.password) {
+    credentials.set(String(superAdmin.username || 'owner').trim().toLowerCase(), { password: superAdmin.password, scope: 'super' });
+  }
   const scopeOutlets = {
     all: OUTLETS,
+    // The super admin sees every outlet and is the only scope that can remove a record.
+    super: OUTLETS,
     kampai: ['Kampai'],
     basque: ['Basque'],
     embassy: OUTLETS.filter((outlet) => outlet.startsWith('Embassy — ')),
@@ -374,11 +398,49 @@ export function createApp({
         const allowed = scopeOutlets[session.scope] || [];
         const outlet = url.searchParams.get('outlet') || '';
         if (outlet && !allowed.includes(outlet)) return json(response, 403, { error: 'This login cannot access that outlet.' });
-        const items = await feedback.list(outlet ? [outlet] : allowed);
+        const range = rangeFromQuery(url);
+        if (range.error) return json(response, 400, { error: range.error });
+        // The desk watches today's reviews: the last 24 hours unless a range or "all time" is asked for.
+        const allTime = url.searchParams.get('all') === '1';
+        const hours = allTime || range.from || range.to ? null : 24;
+        const since = hours ? new Date(Date.now() - hours * 3600 * 1000).toISOString() : null;
+        const everything = await feedback.list(outlet ? [outlet] : allowed);
+        const items = everything.filter((item) => {
+          if (since) return Date.parse(item.created_at) >= Date.parse(since);
+          if (range.from || range.to) return inRange(istDay(item.created_at), range);
+          return true;
+        });
         const average = items.length ? Math.round(items.reduce((sum, item) => sum + item.rating, 0) / items.length * 10) / 10 : null;
         const byOutlet = Object.fromEntries(allowed.map((name) => [name, 0]));
         for (const item of items) byOutlet[item.outlet] = (byOutlet[item.outlet] || 0) + 1;
-        return json(response, 200, { total: items.length, average, byOutlet, feedback: items, allowedOutlets: allowed });
+        const canDelete = session.scope === 'super';
+        return json(response, 200, {
+          total: items.length,
+          allTimeTotal: everything.length,
+          average,
+          byOutlet,
+          feedback: items,
+          window: { hours, since, from: range.from, to: range.to },
+          deleted: canDelete ? await feedback.listDeleted(allowed) : [],
+          canDelete,
+          allowedOutlets: allowed,
+        });
+      }
+      if (request.method === 'POST' && (url.pathname === '/api/admin/feedback/delete' || url.pathname === '/api/admin/feedback/restore')) {
+        const session = authorized(request);
+        if (!session) return json(response, 401, { error: 'Admin sign-in required.' });
+        if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
+        if (session.scope !== 'super') return json(response, 403, { error: 'Only the super admin can remove or restore a review.' });
+        const input = await readJson(request);
+        const allowed = scopeOutlets[session.scope] || [];
+        const record = await feedback.get(String(input.id || ''));
+        if (!record || !allowed.includes(record.outlet)) return json(response, 404, { error: 'Review not found.' });
+        const restoring = url.pathname.endsWith('/restore');
+        const saved = restoring
+          ? await feedback.restore(record.id, { actor: session.scope })
+          : await feedback.remove(record.id, { actor: session.scope, reason: String(input.reason || '').slice(0, 200) });
+        if (!saved) return json(response, 409, { error: restoring ? 'That review is not deleted.' : 'That review is already deleted.' });
+        return json(response, 200, { ok: true, id: saved.id, status: saved.status });
       }
       if (url.pathname === '/api/reservation-venues' && request.method === 'GET') return json(response,200,{ venues: VENUES });
       if (url.pathname === '/api/reservations' && request.method === 'POST') {
@@ -414,8 +476,21 @@ export function createApp({
         if (!reservations) return json(response,503,{error:'Reservations unavailable.'});
         const allowed = scopeOutlets[session.scope] || [];
         if (request.method === 'GET' && url.pathname === '/api/admin/reservations') {
-          const list = (await reservations.list()).filter(r => allowed.includes(r.outlet));
-          return json(response,200,{reservations:list,allowedOutlets:allowed});
+          const range = rangeFromQuery(url);
+          if (range.error) return json(response, 400, { error: range.error });
+          const showPast = url.searchParams.get('past') === '1';
+          const today = indiaDate();
+          let list = (await reservations.list()).filter(r => allowed.includes(r.outlet));
+          let hiddenPast = 0;
+          if (range.from || range.to) {
+            // An explicit range answers "how many bookings on these dates", so past dates count.
+            list = list.filter(r => inRange(r.date, range));
+          } else if (!showPast) {
+            // Otherwise the desk only works today and ahead; yesterday's bookings are done with.
+            hiddenPast = list.filter(r => r.date < today).length;
+            list = list.filter(r => r.date >= today);
+          }
+          return json(response,200,{reservations:list,allowedOutlets:allowed,today,hiddenPast,showPast,range});
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/reservations/action') {
           const input = await readJson(request);
@@ -432,6 +507,12 @@ export function createApp({
       }
       if (request.method === 'POST' && url.pathname === '/api/leads') {
         const lead = await store.add(await readJson(request));
+        // A walk-in is a known guest: put them in the programme too, with no points until a bill is logged.
+        if (loyalty) {
+          loyalty.upsertGuest({ name: lead.name, mobile: lead.mobile, outlet: lead.outlet, source: 'lead' })
+            .then(() => { if (googleSheetId && googleServiceAccountEmail && googlePrivateKey) queueLoyaltySheet(lead.mobile); })
+            .catch((error) => console.error('Loyalty enrolment from check-in failed:', error.message));
+        }
         syncLeadToGoogleSheets({
           lead,
           config: {
@@ -488,17 +569,29 @@ export function createApp({
           // A single-outlet login lands on its own outlet so it sees its own settings and guests.
           const outlet = pickOutlet(url.searchParams.get('outlet')) || (session.scope === 'all' ? '' : allowed[0]);
           const outlets = outlet ? [outlet] : allowed;
-          const [guests, offers] = await Promise.all([loyalty.listGuests(outlets), loyalty.pendingOffers(outlets)]);
+          const range = rangeFromQuery(url);
+          if (range.error) return json(response, 400, { error: range.error });
+          const [guests, offers, summary] = await Promise.all([
+            loyalty.listGuests(outlets, range),
+            loyalty.pendingOffers(outlets),
+            loyalty.activitySummary(outlets, range),
+          ]);
           return json(response, 200, {
             settings: await loyalty.settingsFor(outlet || null),
             overview: await loyalty.settingsOverview(allowed),
-            canEditDefault: session.scope === 'all',
+            canEditDefault: session.scope === 'all' || session.scope === 'super',
             sheet: { name: loyaltySheetName, configured: Boolean(googleSheetId && googleServiceAccountEmail && googlePrivateKey) },
-            guests, offers, allowedOutlets: allowed, outlet,
+            guests, offers, summary, range, allowedOutlets: allowed, outlet,
           });
         }
+        if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/import') {
+          // Everyone already in the guest ledger joins the programme, so a known number is found here.
+          const leads = await scopedLeads(session);
+          const result = await loyalty.importLeads(leads);
+          return json(response, 200, { ok: true, ...result });
+        }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/sheet') {
-          if (session.scope !== 'all') return json(response, 403, { error: 'Only the group login can refresh the loyalty sheet.' });
+          if (session.scope !== 'all' && session.scope !== 'super') return json(response, 403, { error: 'Only the group login can refresh the loyalty sheet.' });
           const result = await syncLoyaltySheet(await loyalty.sheetRows());
           if (result === 'not_configured') {
             return json(response, 400, { error: 'Google Sheets is not configured on this server, so the loyalty tab cannot be written.' });
@@ -510,7 +603,7 @@ export function createApp({
           const input = await readJson(request);
           const scope = String(input.scope || '').trim();
           if (!scope) {
-            if (session.scope !== 'all') return json(response, 403, { error: 'Only the group login can change the shared default.' });
+            if (session.scope !== 'all' && session.scope !== 'super') return json(response, 403, { error: 'Only the group login can change the shared default.' });
           } else if (!allowed.includes(scope)) {
             return json(response, 403, { error: 'This login cannot change that outlet.' });
           }
@@ -525,11 +618,21 @@ export function createApp({
         if (request.method === 'GET' && url.pathname === '/api/admin/loyalty/guest') {
           const mobile = normalizeMobile(url.searchParams.get('mobile') || '');
           if (!mobile) return json(response, 400, { error: 'Enter the guest mobile number.' });
-          const detail = await loyalty.guestDetail(mobile);
+          let detail = await loyalty.guestDetail(mobile);
+          let enrolledFromLedger = false;
+          if (!detail) {
+            // The ledger already knows who has walked in, so a known number is enrolled the first time it is looked up.
+            const lead = (await store.list()).find((row) => row.mobile === mobile && allowed.includes(row.outlet));
+            if (lead) {
+              await loyalty.upsertGuest({ name: lead.name, mobile: lead.mobile, outlet: lead.outlet, source: 'lead' });
+              detail = await loyalty.guestDetail(mobile);
+              enrolledFromLedger = Boolean(detail);
+            }
+          }
           if (!detail) return json(response, 404, { error: 'That number is not in the loyalty list yet.' });
           const seenAt = [detail.guest.outlet, ...detail.events.map((event) => event.outlet)].filter(Boolean);
           if (!seenAt.some((name) => allowed.includes(name))) return json(response, 403, { error: 'This login cannot access that outlet.' });
-          return json(response, 200, detail);
+          return json(response, 200, { ...detail, enrolledFromLedger });
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/guest') {
           const input = await readJson(request);
@@ -567,9 +670,40 @@ export function createApp({
         if (outlet && !(scopeOutlets[session.scope] || []).includes(outlet)) {
           return json(response, 403, { error: 'This login cannot access that outlet.' });
         }
-        const customers = customerGroups(await scopedLeads(session))
+        const range = rangeFromQuery(url);
+        if (range.error) return json(response, 400, { error: range.error });
+        const allowed = scopeOutlets[session.scope] || [];
+        const leads = (await scopedLeads(session)).filter((lead) => !range.from && !range.to
+          || inRange(lead.visit_date || istDay(lead.created_at), range));
+        const customers = customerGroups(leads)
           .filter((customer) => !outlet || customer.outlets.includes(outlet));
-        return json(response, 200, { customers, summary: {
+        // Reviews carry a name and sometimes a number: attach them so a guest's feedback sits with their visits.
+        const reviews = feedback ? await feedback.list(allowed) : [];
+        const byMobile = new Map();
+        const byName = new Map();
+        const push = (map, key, item) => {
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push(item);
+        };
+        for (const item of reviews) {
+          if (item.mobile) push(byMobile, item.mobile, item);
+          else if (item.name) push(byName, item.name.trim().toLowerCase(), item);
+        }
+        for (const customer of customers) {
+          const seen = new Set();
+          customer.feedback = [];
+          for (const item of [...(byMobile.get(customer.mobile) || []), ...(byName.get(String(customer.name).trim().toLowerCase()) || [])]) {
+            if (seen.has(item.id)) continue;
+            seen.add(item.id);
+            customer.feedback.push({
+              id: item.id, rating: item.rating, food_rating: item.food_rating ?? null, service_rating: item.service_rating ?? null,
+              comment: item.comment || '', outlet: item.outlet, created_at: item.created_at,
+              visited_before: item.visited_before ?? null, channel: item.channel,
+            });
+          }
+          customer.feedback.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+        }
+        return json(response, 200, { customers, range, summary: {
           unique_customers: customers.length,
           exactly_two: customers.filter((customer) => customer.visit_count === 2).length,
           returning: customers.filter((customer) => customer.visit_count >= 2).length,
@@ -579,9 +713,16 @@ export function createApp({
 
       if (request.method === 'GET' && url.pathname === '/api/admin/leads') {
         const outlet = url.searchParams.get('outlet') || undefined;
-        const leads = await scopedLeads(session, outlet);
+        const range = rangeFromQuery(url);
+        if (range.error) return json(response, 400, { error: range.error });
+        const all = await scopedLeads(session, outlet);
+        const leads = range.from || range.to
+          ? all.filter((lead) => inRange(lead.visit_date || istDay(lead.created_at), range))
+          : all;
         return json(response, 200, {
           total: leads.length,
+          allTimeTotal: all.length,
+          range,
           leads,
           scope: session.scope,
           allowedOutlets: scopeOutlets[session.scope],
@@ -623,7 +764,12 @@ export function createApp({
 
       if (request.method === 'GET' && url.pathname === '/api/admin/export') {
         const outlet = url.searchParams.get('outlet') || undefined;
-        const payload = csvFor(await scopedLeads(session, outlet));
+        const range = rangeFromQuery(url);
+        if (range.error) return json(response, 400, { error: range.error });
+        const leads = await scopedLeads(session, outlet);
+        const payload = csvFor(range.from || range.to
+          ? leads.filter((lead) => inRange(lead.visit_date || istDay(lead.created_at), range))
+          : leads);
         response.writeHead(200, {
           'content-type': 'text/csv; charset=utf-8',
           'content-disposition': 'attachment; filename="avantika-guest-list.csv"',
@@ -685,6 +831,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     leadStore,
     adminPassword: adminPassword || 'change-me-before-production',
     companyPasswords,
+    // No super admin exists until the owner sets both values on the server.
+    superAdmin: {
+      username: process.env.SUPER_ADMIN_USERNAME || 'owner',
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    },
     sessionSecret: sessionSecret || 'local-development-secret-change-me',
     secureCookies: production,
   });

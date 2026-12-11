@@ -101,6 +101,10 @@ export function createFeedbackStore({ databasePath, connectionString }) {
       [record.venue || null, record.mobile || null, record.status, JSON.stringify(record), record.updated_at, record.id]);
     return record;
   }
+  async function getRecord(id) {
+    const rows = await q('SELECT payload FROM feedback WHERE id=$1', [id]);
+    return rows.length ? JSON.parse(rows[0].payload) : null;
+  }
   async function insert(record, requestId = null) {
     record.created_at = record.updated_at = new Date().toISOString();
     await q('INSERT INTO feedback(id,request_id,channel,venue,mobile,status,payload,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -129,16 +133,42 @@ export function createFeedbackStore({ databasePath, connectionString }) {
       return rows.length > 0;
     },
     markWhatsAppMessage: (messageId) => insert({ id: 'wamid:' + messageId, channel: 'whatsapp-seen', status: 'complete' }),
-    async get(id) {
-      const rows = await q('SELECT payload FROM feedback WHERE id=$1', [id]);
-      return parse(rows)[0] || null;
-    },
+    get: getRecord,
     async list(outlets) {
       const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' LIMIT 500"));
       // Newest visit first; the discount opt-in updates the row, so order on the visit date, not updated_at.
       return rows
         .filter((row) => outlets.includes(row.outlet))
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    },
+    // Deleted reviews are kept, not erased, so a wrong delete can be undone.
+    async listDeleted(outlets) {
+      const rows = parse(await q("SELECT payload FROM feedback WHERE status='deleted' LIMIT 200"));
+      return rows
+        .filter((row) => outlets.includes(row.outlet))
+        .sort((a, b) => String(b.deleted_at || '').localeCompare(String(a.deleted_at || '')));
+    },
+    async remove(id, { actor = '', reason = '' } = {}) {
+      const record = await getRecord(id);
+      if (!record || record.status !== 'complete') return null;
+      record.status = 'deleted';
+      record.deleted_at = new Date().toISOString();
+      record.deleted_by = actor;
+      record.delete_reason = reason;
+      await save(record);
+      return record;
+    },
+    async restore(id, { actor = '' } = {}) {
+      const record = await getRecord(id);
+      if (!record || record.status !== 'deleted') return null;
+      record.status = 'complete';
+      record.restored_at = new Date().toISOString();
+      record.restored_by = actor;
+      delete record.deleted_at;
+      delete record.deleted_by;
+      delete record.delete_reason;
+      await save(record);
+      return record;
     },
     async close() { await ready; if (pool) await pool.end(); else sqlite.close(); },
   };

@@ -184,6 +184,8 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     return pool ? (await pool.query(sql, args)).rows : sqlite.prepare(sql.replace(/\$\d+/g, '?')).all(...args);
   }
   const now = () => new Date().toISOString();
+  // Visit and enrolment dates are read on the outlet's clock, not the server's.
+  const istDay = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
 
   async function storedSettings(scope) {
     const rows = await q('SELECT payload FROM loyalty_settings WHERE scope = $1', [scope]);
@@ -323,7 +325,7 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     return rows[0] || null;
   }
 
-  async function listGuests(outlets) {
+  async function listGuests(outlets, { from = '', to = '' } = {}) {
     const at = now();
     const guests = await q('SELECT * FROM loyalty_guests ORDER BY updated_at DESC LIMIT 2000');
     const totals = await q(`SELECT guest_id,
@@ -340,6 +342,12 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
       outletsByGuest.get(row.guest_id).add(row.outlet);
     }
     const wanted = new Set(outlets);
+    const ranged = Boolean(from || to);
+    const inRange = (value) => {
+      if (!ranged || !value) return false;
+      const day = istDay(value);
+      return (!from || day >= from) && (!to || day <= to);
+    };
     return guests
       .map((guest) => {
         const totalsRow = byGuest.get(guest.id) || {};
@@ -353,7 +361,49 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
         };
       })
       .filter((guest) => guest.outlets.some((outlet) => wanted.has(outlet)))
+      // A chosen date range keeps the guests who joined or visited inside it.
+      .filter((guest) => !ranged || inRange(guest.last_visit) || inRange(guest.created_at))
       .sort((a, b) => String(b.last_visit || b.updated_at).localeCompare(String(a.last_visit || a.updated_at)));
+  }
+
+  // Counts for the chosen range: visits logged and guests enrolled inside it.
+  async function activitySummary(outlets, { from = '', to = '' } = {}) {
+    const wanted = new Set(outlets);
+    const ranged = Boolean(from || to);
+    const inRange = (value) => {
+      if (!ranged) return true;
+      const day = istDay(value);
+      return (!from || day >= from) && (!to || day <= to);
+    };
+    const guests = await q('SELECT id, outlet, created_at FROM loyalty_guests');
+    const events = await q('SELECT guest_id, outlet, kind, created_at FROM loyalty_events');
+    const guestById = new Map(guests.map((guest) => [guest.id, guest]));
+    let visits = 0;
+    let redemptions = 0;
+    for (const event of events) {
+      const outlet = event.outlet || guestById.get(event.guest_id)?.outlet;
+      if (!outlet || !wanted.has(outlet) || !inRange(event.created_at)) continue;
+      if (event.kind === 'visit') visits += 1;
+      if (event.kind === 'redeem') redemptions += 1;
+    }
+    const enrolled = guests.filter((guest) => guest.outlet && wanted.has(guest.outlet) && inRange(guest.created_at)).length;
+    return { visits, redemptions, enrolled };
+  }
+
+  // Everyone in the guest ledger belongs in the programme: a walk-in is a known guest with a number.
+  async function importLeads(leads) {
+    let added = 0;
+    let known = 0;
+    let skipped = 0;
+    for (const lead of leads || []) {
+      const mobile = normalizeMobile(lead.mobile);
+      if (!mobile) { skipped += 1; continue; }
+      const existing = await byMobile(mobile);
+      if (existing) { known += 1; continue; }
+      await upsertGuest({ name: lead.name, mobile, outlet: lead.outlet, source: 'lead' });
+      added += 1;
+    }
+    return { added, known, skipped, total: (leads || []).length };
   }
 
   // Pending offers follow whatever the dashboard says now, so an edited offer applies to the queue too.
@@ -431,6 +481,8 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     queueOffer,
     markOfferSent,
     listGuests,
+    activitySummary,
+    importLeads,
     pendingOffers,
     sheetRows,
     async close() { await ready; if (pool) await pool.end(); else sqlite.close(); },
