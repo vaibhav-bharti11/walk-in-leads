@@ -589,12 +589,17 @@ loadLeads();
   function apply() {
     let collapsed = false;
     try { collapsed = localStorage.getItem(KEY) === '1'; } catch { collapsed = false; }
-    for (const block of blocks) block.hidden = collapsed;
+    for (const block of blocks) { if (collapsed) block.hidden = true; }
     btn.setAttribute('aria-expanded', String(!collapsed));
     btn.classList.toggle('is-collapsed', collapsed);
     const n = rows();
     if (label) label.textContent = collapsed ? `Show ${n} guest${n === 1 ? '' : 's'}` : 'Collapse';
     if (note) note.hidden = collapsed;
+    // When open, the ledger view (list or by date) owns which blocks show.
+    if (!collapsed) {
+      if (typeof window.applyLedgerView === 'function') window.applyLedgerView();
+      else for (const block of blocks) block.hidden = false;
+    }
   }
 
   btn.addEventListener('click', () => {
@@ -645,6 +650,8 @@ loadLeads();
     const label = toggle.querySelector('span');
     if (label) label.textContent = isDate ? 'List view' : 'By date';
   }
+
+  window.applyLedgerView = apply;
 
   window.renderLedgerDateView = (leads) => {
     if (readView() !== 'date') { apply(); return; }

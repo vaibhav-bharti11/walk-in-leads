@@ -462,3 +462,18 @@ body.admin-page .date-view-empty { margin: 0; padding: 22px 16px; text-align: ce
   body.admin-page .controls-secondary .date-view-btn,
   body.admin-page .controls-secondary .export-btn { flex: 1 1 0; justify-content: center; }
 }
+
+/* Filter row: every outlet label fully readable, nothing overlapping the search or the view buttons. */
+body.admin-page .controls-panel { flex-wrap: wrap; }
+body.admin-page .filter-pills-scroll { flex: 1 1 100%; width: 100%; max-width: 100%; min-width: 0; }
+@media (min-width: 768px) {
+  body.admin-page .filter-pills-scroll { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+  body.admin-page .controls-secondary { flex: 1 1 100%; }
+}
+@media (max-width: 767px) {
+  body.admin-page .filter-pills-scroll {
+    overflow-x: auto; overflow-y: hidden; padding-right: 34px;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent 100%);
+  }
+}
