@@ -19,69 +19,155 @@
   const customerReport=document.querySelector('#customer-report');
   if(customerReport) customerReport.insertAdjacentElement('afterend',panel);
   else host.append(panel);
+
   let records=[];
-  async function load() {
-    try {
+
+  const STATUS_TEXT={pending:'Pending',confirmed:'Confirmed',arrived:'Arrived',seated:'Seated',completed:'Completed',declined:'Declined',cancelled:'Cancelled','no-show':'No-show'};
+  // One primary step, at most one secondary step, and the destructive steps kept apart.
+  const ACTIONS={
+    pending:[
+      {next:'confirmed',label:'Confirm booking',short:'Confirm',kind:'primary'},
+      {next:'arrived',label:'Confirm and mark arrived',short:'Confirm + arrived',kind:'secondary'},
+      {next:'declined',label:'Decline request',short:'Decline',kind:'destructive'},
+      {next:'cancelled',label:'Cancel booking',short:'Cancel',kind:'destructive'}
+    ],
+    confirmed:[
+      {next:'arrived',label:'Mark arrived',short:'Mark arrived',kind:'primary'},
+      {next:'no-show',label:'Mark no-show',short:'No-show',kind:'destructive'},
+      {next:'cancelled',label:'Cancel booking',short:'Cancel',kind:'destructive'}
+    ],
+    arrived:[{next:'seated',label:'Assign table and seat',short:'Seat guest',kind:'primary'}],
+    seated:[{next:'completed',label:'Complete visit',short:'Complete',kind:'primary'}]
+  };
+  const SAVE_LABEL={confirmed:'Confirm booking',arrived:'Save arrival',declined:'Decline request',cancelled:'Cancel booking',seated:'Save table',completed:'Complete visit','no-show':'Mark no-show'};
+
+  function load() {
+    return (async()=>{ try {
       const response=await fetch('/api/admin/reservations'); const data=await response.json();
       if(!response.ok) throw new Error(data.error);
       records=data.reservations; status.textContent=`${records.filter(r=>r.status==='pending').length} pending requests. Updated ${new Date().toLocaleTimeString()}.`; render();return true;
-    } catch(e) { records=[]; list.replaceChildren(); status.textContent=e.message;return false; }
+    } catch(e) { records=[]; list.replaceChildren(); status.textContent=e.message;return false; } })();
   }
+
+  function fact(term,value) {
+    if(value===undefined||value===null||value==='') return null;
+    const wrap=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
+    dt.textContent=term; dd.textContent=value; wrap.append(dt,dd); return wrap;
+  }
+
+  function textField(text,type,value,hint) {
+    const label=document.createElement('label'); label.className='res-field';
+    const span=document.createElement('span'); span.textContent=text;
+    const input=document.createElement('input'); input.type=type; input.value=value||'';
+    label.append(span,input);
+    if(hint){const small=document.createElement('small');small.className='res-field__hint';small.textContent=hint;label.append(small);}
+    label.field=input; return label;
+  }
+
+  function switchField(title,hint) {
+    const label=document.createElement('label'); label.className='res-switch';
+    const input=document.createElement('input'); input.type='checkbox';
+    const track=document.createElement('span'); track.className='res-switch__track'; track.append(document.createElement('span'));
+    const text=document.createElement('span'); text.className='res-switch__text';
+    const b=document.createElement('b'); b.textContent=title;
+    const small=document.createElement('small'); small.textContent=hint;
+    text.append(b,small);
+    label.append(input,track,text);
+    label.field=input; return label;
+  }
+
+  function openEditor(card, editor, r, step) {
+    editor.replaceChildren();
+    editor.hidden=false;
+    const head=document.createElement('p'); head.className='res-editor__head';
+    head.textContent=step.label;
+    editor.append(head);
+    const fields=document.createElement('div'); fields.className='res-editor__fields'; editor.append(fields);
+    const capacity=['confirmed','arrived'].includes(step.next)?switchField('Seating availability checked','Only continue if the room can seat this party'):null;
+    const pax=step.next==='arrived'?textField('Actual arriving party size','number',r.pax):null;
+    if(pax){pax.field.min='1';pax.field.max='50';}
+    const table=step.next==='seated'?textField('Table number','text','', 'Shown to the guest and the floor team'):null;
+    const reason=['cancelled','declined','no-show'].includes(step.next)?textField('Reason','text','','Communicate this to the guest'):null;
+    for(const node of [capacity,pax,table,reason]) if(node) fields.append(node);
+    if(!fields.childElementCount) fields.remove();
+
+    const row=document.createElement('div'); row.className='res-editor__actions';
+    const save=document.createElement('button'); save.type='button'; save.className='res-action res-action--primary res-action--save';
+    save.textContent=SAVE_LABEL[step.next]||step.label;
+    const close=document.createElement('button'); close.type='button'; close.className='res-action res-action--quiet res-action--close';
+    close.textContent='Close without saving';
+    row.append(save,close);
+    const message=document.createElement('p'); message.className='res-editor__message'; message.setAttribute('role','status');
+    editor.append(row,message);
+    close.onclick=()=>{editor.replaceChildren(); editor.hidden=true;};
+    save.onclick=async()=>{
+      const body={id:r.id,version:r.version,status:step.next,capacity_checked:capacity?.field.checked,actual_pax:pax?Number(pax.field.value):undefined,table_number:table?.field.value,reason:reason?.field.value};
+      save.disabled=true;
+      try {
+        const response=await fetch('/api/admin/reservations/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await response.json();
+        if(!response.ok) throw new Error(data.error);
+        await load();
+        if(step.next==='arrived') {const saved=document.createElement('p');saved.className='res-card__notice';saved.textContent='Arrival saved in the leads panel. This booking already has a visit; do not enter it again.';list.prepend(saved);}
+        if(isAdmin) document.dispatchEvent(new Event('reservations-changed'));
+      } catch(e) {message.textContent=e.message;}finally{save.disabled=false;}
+    };
+  }
+
   function render() {
     list.replaceChildren();
-    const outlet=document.querySelector(isAdmin?'#outlet-filter':'#outlet-select')?.value;
+    const outlet=document.querySelector('#outlet-filter')?.value;
     const term=search.value.trim().toLowerCase();
     const rows=records.filter(r=>(!outlet||r.outlet===outlet)&&(!date.value||r.date===date.value)&&(!term||[r.name,r.mobile,r.id].some(v=>v.toLowerCase().includes(term)))).sort((a,b)=>`${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
     if(!rows.length) { list.textContent='No matching reservations. Continue normal walk-in entry if appropriate.'; return; }
     for(const r of rows) {
-      const card=document.createElement('article'); card.className='reservation-card';
-      const title=document.createElement('h3'); title.textContent=`${r.name} · ${r.status.toUpperCase()}`;
-      const info=document.createElement('p'); info.textContent=`${r.outlet} · ${r.date} ${r.time} · ${r.pax} booked guests${r.actual_pax?` · ${r.actual_pax} actual`:''}`;
-      const details=document.createElement('p'); details.textContent=`${r.mobile} · ${r.id}${r.table_number?` · Table ${r.table_number}`:''}`;
-      const notes=document.createElement('p'); notes.textContent=r.notes;
+      const card=document.createElement('article'); card.className='reservation-card'; card.dataset.status=r.status;
+
+      const head=document.createElement('header'); head.className='res-card__head';
+      const ident=document.createElement('div'); ident.className='res-card__ident';
+      const title=document.createElement('h3'); title.className='res-card__name'; title.textContent=r.name;
+      const sub=document.createElement('p'); sub.className='res-card__sub';
+      sub.textContent=r.outlet;
+      ident.append(title,sub);
+      const pill=document.createElement('span'); pill.className='res-card__status'; pill.dataset.status=r.status;
+      pill.textContent=STATUS_TEXT[r.status]||r.status;
+      head.append(ident,pill);
+
+      const facts=document.createElement('dl'); facts.className='res-card__facts';
+      for(const node of [fact('Date',r.date),fact('Time',r.time),fact('Party',`${r.pax} guests`),fact('Arriving',r.actual_pax?`${r.actual_pax} guests`:null),fact('Table',r.table_number),fact('Phone',r.mobile),fact('Reference',r.id)]) if(node) facts.append(node);
+
+      card.append(head,facts);
+      if(r.notes){const note=document.createElement('p'); note.className='res-card__note'; note.textContent=r.notes; card.append(note);}
+
       const actions=document.createElement('div'); actions.className='res-actions';
-      const primaryGroup=document.createElement('div'); primaryGroup.className='res-actions__primary';
-      const secondaryGroup=document.createElement('div'); secondaryGroup.className='res-actions__secondary';
-      actions.append(primaryGroup,secondaryGroup);
-      const editor=document.createElement('div');
-      const available={pending:[['confirmed','Confirm'],['arrived','Confirm and mark arrived'],['declined','Decline'],['cancelled','Cancel']],confirmed:[['arrived','Mark arrived'],['cancelled','Cancel'],['no-show','No-show']],arrived:[['seated','Assign table / seated']],seated:[['completed','Complete']]};
-      const SHORT={confirmed:'Confirm',arrived:'Confirm + arrived',declined:'Decline',cancelled:'Cancel',seated:'Seat guest',completed:'Complete','no-show':'No-show'};
-      const PRIMARY=new Set(['confirmed','arrived','seated','completed']);
-      for(const [next,label] of available[r.status]||[]) {
+      const groups={primary:document.createElement('div'),secondary:document.createElement('div'),destructive:document.createElement('div')};
+      groups.primary.className='res-actions__primary';
+      groups.secondary.className='res-actions__secondary';
+      groups.destructive.className='res-actions__destructive';
+      const editor=document.createElement('div'); editor.className='res-editor'; editor.hidden=true;
+
+      for(const step of ACTIONS[r.status]||[]) {
         const b=document.createElement('button'); b.type='button';
-        const primary=PRIMARY.has(next);
-        b.className=`res-action ${primary?'res-action--primary':'res-action--quiet'}`;
-        const full=document.createElement('span'); full.className='res-action-full'; full.textContent=label;
-        const short=document.createElement('span'); short.className='res-action-short'; short.textContent=SHORT[next]||label;
+        b.className=`res-action res-action--${step.kind}`;
+        const full=document.createElement('span'); full.className='res-action-full'; full.textContent=step.label;
+        const short=document.createElement('span'); short.className='res-action-short'; short.textContent=step.short;
         b.append(full,short);
-        b.onclick=()=>{
-          editor.replaceChildren();
-          const field=(text,type,value)=>{const label=document.createElement('label'),input=document.createElement('input');input.type=type;input.value=value||'';label.append(text,input);editor.append(label);return input;};
-          const capacity=['confirmed','arrived'].includes(next)?field('Seating availability checked','checkbox'):null;
-          const pax=next==='arrived'?field('Actual arriving party size','number',r.pax):null;
-          if(pax){pax.min='1';pax.max='50';}
-          const table=next==='seated'?field('Table number','text'):null;
-          const reason=['cancelled','declined'].includes(next)?field('Reason — communicate this to the guest','text'):null;
-          const save=document.createElement('button');save.type='button';save.className='res-action res-action--primary';save.textContent=`Save: ${SHORT[next]||label}`;
-          const message=document.createElement('p');message.setAttribute('role','status');editor.append(save,message);
-          save.onclick=async()=>{
-          const body={id:r.id,version:r.version,status:next,capacity_checked:capacity?.checked,actual_pax:pax?Number(pax.value):undefined,table_number:table?.value,reason:reason?.value};
-          save.disabled=true;
-          try {
-            const response=await fetch('/api/admin/reservations/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await response.json();
-            if(!response.ok) throw new Error(data.error);
-            await load();
-            if(next==='arrived') {const saved=document.createElement('p');saved.textContent='Arrival saved in the leads panel. This booking already has a visit; do not enter it again.';list.prepend(saved);}
-            if(isAdmin) document.dispatchEvent(new Event('reservations-changed'));
-          } catch(e) {message.textContent=e.message;}finally{save.disabled=false;}
-          };
-        }; (primary?primaryGroup:secondaryGroup).append(b);
+        b.onclick=()=>openEditor(card,editor,r,step);
+        groups[step.kind].append(b);
       }
-      const audit=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Booking history';audit.append(summary);
+      for(const key of ['primary','secondary','destructive']) {
+        if(groups[key].childElementCount) actions.append(groups[key]);
+      }
+      if(actions.childElementCount) card.append(actions);
+      card.append(editor);
+
+      const audit=document.createElement('details'); audit.className='res-card__history';
+      const summary=document.createElement('summary'); summary.textContent='Booking history'; audit.append(summary);
       for(const event of r.history){const p=document.createElement('p');p.textContent=`${event.at} · ${event.actor}: ${event.from} → ${event.to} ${event.reason}`;audit.append(p);}
-      card.append(title,info,details,notes,actions,editor,audit);list.append(card);
+      card.append(audit);
+      list.append(card);
     }
   }
+
   refresh.onclick=load;search.oninput=render;date.onchange=render;
   document.querySelector('#outlet-filter')?.addEventListener('change',render);
   document.querySelector('#outlet-select')?.addEventListener('change',render);

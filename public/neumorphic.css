@@ -1,0 +1,158 @@
+/* Soft neumorphic buttons on the site's dark palette: raised dark surfaces with a light
+   top-left edge and a deep bottom-right shadow, sinking when pressed. Loaded last so it
+   sets the treatment for every button without touching layout or type. */
+
+:root {
+  --neu-surface: #232020;
+  --neu-surface-soft: rgba(255, 255, 255, 0.09);
+  --neu-dark: rgba(0, 0, 0, 0.66);
+  --neu-light: rgba(255, 255, 255, 0.14);
+  --neu-ink: #f6f1e8;
+  --neu-accent: #c49a56;
+}
+
+body :is(
+  button,
+  [role="button"],
+  input[type="submit"],
+  input[type="button"],
+  .seating-options label,
+  .choice-group label,
+  details.bento-card > summary,
+  .liquid-button,
+  .primary-action,
+  .reserve-action,
+  .export-btn,
+  .sync-now-button,
+  .header-action-btn,
+  .filter-pill,
+  .solid-btn,
+  .ghost-btn,
+  .res-action,
+  .text-action,
+  .result-action,
+  .date-options button,
+  .time-options button,
+  .step-actions button
+) {
+  background-color: var(--neu-surface) !important;
+  background-image: linear-gradient(145deg, var(--neu-surface-soft), rgba(0, 0, 0, 0) 46%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.045) !important;
+  color: var(--neu-ink) !important;
+  box-shadow: 7px 7px 16px var(--neu-dark), -5px -5px 13px var(--neu-light), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  text-shadow: none !important;
+  transition: box-shadow 0.18s ease, transform 0.18s ease, color 0.18s ease !important;
+}
+
+/* The primary action keeps its accent, but as a warm tint on the same raised surface. */
+body :is(.liquid-button, .primary-action, .reserve-action, .solid-btn) {
+  color: var(--neu-accent) !important;
+  background-image: linear-gradient(145deg, rgba(196, 154, 86, 0.16), rgba(0, 0, 0, 0) 52%) !important;
+}
+
+body :is(
+  button,
+  [role="button"],
+  input[type="submit"],
+  input[type="button"],
+  .seating-options label,
+  .choice-group label,
+  details.bento-card > summary,
+  .liquid-button,
+  .primary-action,
+  .reserve-action,
+  .export-btn,
+  .sync-now-button,
+  .header-action-btn,
+  .filter-pill,
+  .solid-btn,
+  .ghost-btn,
+  .res-action,
+  .text-action,
+  .result-action,
+  .date-options button,
+  .time-options button
+):hover:not(:disabled) {
+  color: var(--neu-accent) !important;
+  box-shadow: 9px 9px 20px var(--neu-dark), -6px -6px 16px var(--neu-light), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+body :is(
+  button,
+  [role="button"],
+  input[type="submit"],
+  input[type="button"],
+  .seating-options label,
+  .choice-group label,
+  details.bento-card > summary,
+  .liquid-button,
+  .primary-action,
+  .reserve-action,
+  .export-btn,
+  .sync-now-button,
+  .header-action-btn,
+  .filter-pill,
+  .solid-btn,
+  .ghost-btn,
+  .res-action,
+  .text-action,
+  .result-action,
+  .date-options button,
+  .time-options button
+):active:not(:disabled) {
+  box-shadow: inset 5px 5px 11px var(--neu-dark), inset -4px -4px 9px var(--neu-light) !important;
+  transform: translateY(1px) !important;
+}
+
+body :is(button, .liquid-button, .reserve-action, .solid-btn, .ghost-btn, .res-action):focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 3px;
+}
+
+body :is(button, .res-action, .filter-pill):disabled {
+  opacity: 0.45;
+  box-shadow: inset 3px 3px 8px var(--neu-dark), inset -2px -2px 6px rgba(255, 255, 255, 0.03) !important;
+}
+
+/* A chosen option reads as pressed in, so selection still shows. */
+body :is(.date-options, .time-options, .binary-options) button.is-selected,
+body :is(.filter-pill).is-active {
+  color: var(--neu-accent) !important;
+  box-shadow: inset 5px 5px 11px var(--neu-dark), inset -4px -4px 9px var(--neu-light) !important;
+}
+
+/* Pressable cards get the same raised treatment, quieter. */
+body :is(.bento-card, .login-card) {
+  box-shadow: 10px 10px 26px rgba(0, 0, 0, 0.55), -8px -8px 22px rgba(255, 255, 255, 0.045) !important;
+}
+
+body details.bento-card > summary { border-radius: 14px; }
+body details.bento-card[open] > summary { box-shadow: inset 4px 4px 10px rgba(0, 0, 0, 0.5); }
+
+body :is(.seating-options label, .choice-group label) { padding: 14px 16px; border-radius: 14px !important; }
+body :is(.seating-options label, .choice-group label) span,
+body :is(.seating-options label, .choice-group label) b,
+body :is(.seating-options label, .choice-group label) small { color: inherit !important; }
+body details.bento-card > summary { padding: 14px 18px; color: var(--neu-ink) !important; }
+body details.bento-card > summary::marker { color: var(--neu-accent); }
+body .select-skin-trigger { border-radius: 12px !important; }
+
+/* Light ground: cream cards get cream raised buttons with a soft dark shadow. */
+body.reservation-page {
+  --neu-surface: #fffdf8;
+  --neu-surface-soft: rgba(255, 255, 255, 0.95);
+  --neu-dark: rgba(38, 28, 22, 0.16);
+  --neu-light: rgba(255, 255, 255, 0.95);
+  --neu-ink: #221a17;
+  --neu-accent: #a8762c;
+}
+body.reservation-page :is(.seating-options label, .choice-group label) {
+  background: var(--neu-surface) !important;
+  border: 1px solid rgba(34, 26, 23, 0.08) !important;
+  box-shadow: 6px 6px 14px var(--neu-dark), -5px -5px 12px var(--neu-light) !important;
+}
+
+/* Selected option text stays legible on both grounds. */
+body :is(.date-options, .time-options, .binary-options) :is(.is-selected, .is-selected *) {
+  color: var(--neu-accent) !important;
+}
