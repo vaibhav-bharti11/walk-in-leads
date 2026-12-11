@@ -336,3 +336,6 @@ body.admin-page .res-card__status{
 body.admin-page .res-card__status[data-status="confirmed"]{color:#2f6b45 !important;background:rgba(47,107,69,.12) !important;border-color:rgba(47,107,69,.28) !important}
 body.admin-page .res-card__status[data-status="arrived"]{color:#2b5b8a !important;background:rgba(43,91,138,.1) !important;border-color:rgba(43,91,138,.25) !important}
 body.admin-page .res-card__status[data-status="declined"],body.admin-page .res-card__status[data-status="cancelled"],body.admin-page .res-card__status[data-status="no-show"]{color:#a2413c !important;background:rgba(162,65,60,.1) !important;border-color:rgba(162,65,60,.25) !important}
+body.admin-page .customer-report{padding:2px 18px !important;min-height:0}
+body.admin-page .customer-report[open]{padding-bottom:14px !important}
+body.admin-page .customer-report > summary{padding:13px 0 !important;font-size:.84rem}
