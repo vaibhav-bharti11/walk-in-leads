@@ -16,6 +16,86 @@ const filterPills = document.querySelectorAll('.filter-pill');
 const liveDate = document.querySelector('#live-date');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// ---------- One date range for the whole dashboard ----------
+// Leads, reservations, feedback and the loyalty desk all read this range, so the counts agree.
+const rangeSelect = document.querySelector('#range-select');
+const rangeCustom = document.querySelector('#range-custom');
+const rangeFrom = document.querySelector('#range-from');
+const rangeTo = document.querySelector('#range-to');
+const rangeLabel = document.querySelector('#range-label');
+
+const istDay = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+const shiftDay = (day, delta) => {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + delta);
+  return date.toISOString().slice(0, 10);
+};
+const shortDay = (day) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${day}T06:00:00+05:30`));
+
+let activeRange = { mode: 'all', from: '', to: '', label: 'All time' };
+
+function computeRange(mode) {
+  const today = istDay(new Date());
+  if (mode === 'week') {
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const from = shiftDay(today, -((weekday + 6) % 7));
+    const to = shiftDay(from, 6);
+    return { mode, from, to, label: `This week · ${shortDay(from)} – ${shortDay(to)}` };
+  }
+  if (mode === 'month') {
+    const from = `${today.slice(0, 7)}-01`;
+    const to = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    return { mode, from, to, label: `This month · ${shortDay(from)} – ${shortDay(to)}` };
+  }
+  if (mode === 'custom') {
+    const from = (rangeFrom && rangeFrom.value) || '';
+    const to = (rangeTo && rangeTo.value) || '';
+    const label = from && to ? `Custom · ${shortDay(from)} – ${shortDay(to)}`
+      : from ? `Custom · from ${shortDay(from)}` : to ? `Custom · to ${shortDay(to)}` : 'Custom range · pick the dates';
+    return { mode, from, to, label };
+  }
+  return { mode: 'all', from: '', to: '', label: 'All time' };
+}
+
+// Other panels ask for the range through this, so there is one definition of "this week".
+window.ledgerRange = () => activeRange;
+
+function rangeParams() {
+  const params = [];
+  if (activeRange.from) params.push(`from=${encodeURIComponent(activeRange.from)}`);
+  if (activeRange.to) params.push(`to=${encodeURIComponent(activeRange.to)}`);
+  return params;
+}
+
+function withQuery(base, extra = []) {
+  const params = [...extra, ...rangeParams()];
+  return params.length ? `${base}?${params.join('&')}` : base;
+}
+
+function applyRange(mode, { reload = true } = {}) {
+  activeRange = computeRange(mode || 'all');
+  if (rangeCustom) rangeCustom.hidden = activeRange.mode !== 'custom';
+  if (rangeLabel) {
+    // The select already names a week or a month; only a custom range needs its dates spelled out.
+    rangeLabel.hidden = activeRange.mode !== 'custom';
+    rangeLabel.textContent = activeRange.label;
+  }
+  if (!reload) return;
+  loadLeads();
+  if (typeof document.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    document.dispatchEvent(new CustomEvent('range-changed', { detail: activeRange }));
+  }
+}
+
+if (rangeSelect && typeof rangeSelect.addEventListener === 'function') {
+  rangeSelect.addEventListener('change', () => applyRange(rangeSelect.value));
+}
+for (const field of [rangeFrom, rangeTo]) {
+  if (field && typeof field.addEventListener === 'function') {
+    field.addEventListener('change', () => { if (rangeSelect && rangeSelect.value === 'custom') applyRange('custom'); });
+  }
+}
+
 let allCurrentLeads = [];
 let dashboardRevealed = false;
 let toastTimeout = null;
@@ -59,7 +139,8 @@ function renderCustomerReport() {
     const detail = document.createElement('details');
     detail.className = 'customer-report-entry';
     const summary = document.createElement('summary');
-    summary.textContent = `${customer.name} · ${formatMobile(customer.mobile)} · ${customer.visit_count} visits · ${customer.outlets.length} outlets`;
+    const feedbackCount = Array.isArray(customer.feedback) ? customer.feedback.length : 0;
+    summary.textContent = `${customer.name} · ${formatMobile(customer.mobile)} · ${customer.visit_count} visit${customer.visit_count === 1 ? '' : 's'} · ${customer.outlets.length} outlet${customer.outlets.length === 1 ? '' : 's'}${feedbackCount ? ` · ${feedbackCount} feedback` : ''}`;
     const visits = document.createElement('ul');
     for (const visit of customer.visits) {
       const item = document.createElement('li');
@@ -67,6 +148,31 @@ function renderCustomerReport() {
       visits.append(item);
     }
     detail.append(summary, visits);
+    // Their reviews sit with their visits, written out in full when the row is opened.
+    if (feedbackCount) {
+      const block = document.createElement('div');
+      block.className = 'retention-feedback';
+      const head = document.createElement('p');
+      head.className = 'retention-feedback-head';
+      head.textContent = `Feedback · ${feedbackCount}`;
+      block.append(head);
+      for (const item of customer.feedback) {
+        const entry = document.createElement('div');
+        entry.className = 'retention-feedback-item';
+        const line = document.createElement('p');
+        line.className = 'retention-feedback-line';
+        const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(item.created_at));
+        const parts = [`${item.rating}/5`, item.outlet, when];
+        if (item.food_rating) parts.push(`food ${item.food_rating}/5 · service ${item.service_rating}/5`);
+        line.textContent = parts.filter(Boolean).join(' · ');
+        const comment = document.createElement('p');
+        comment.className = 'retention-feedback-comment';
+        comment.textContent = item.comment || 'No written comment.';
+        entry.append(line, comment);
+        block.append(entry);
+      }
+      detail.append(block);
+    }
     customerReportRows.append(detail);
   }
 }
@@ -80,7 +186,7 @@ async function loadCustomerReport() {
   summary.textContent = 'Loading customer visits…';
   const outlet = outletFilter.value;
   try {
-    const response = await fetch(`/api/admin/customers${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`);
+    const response = await fetch(withQuery('/api/admin/customers', outlet ? [`outlet=${encodeURIComponent(outlet)}`] : []));
     if (version !== customerReportVersion) return;
     if (response.status === 401) return showLogin();
     const payload = await response.json();
@@ -88,7 +194,9 @@ async function loadCustomerReport() {
     if (!response.ok) throw new Error(payload.error);
     customerReportData = payload.customers;
     const counts = payload.summary;
-    summary.textContent = `${counts.unique_customers} unique customers · ${counts.exactly_two} visited exactly twice · ${counts.returning} visited two or more times · ${counts.multiple_outlets} visited multiple outlets. Counts cover your accessible outlets${outlet ? ` for customers who visited ${outlet}` : ''}.`;
+    const withFeedback = payload.customers.filter((customer) => customer.feedback && customer.feedback.length).length;
+    const windowNote = activeRange.mode === 'all' ? '' : ` · ${activeRange.label}`;
+    summary.textContent = `${counts.unique_customers} unique customers · ${counts.exactly_two} visited exactly twice · ${counts.returning} visited two or more times · ${counts.multiple_outlets} visited multiple outlets · ${withFeedback} left feedback. Counts cover your accessible outlets${outlet ? ` for customers who visited ${outlet}` : ''}${windowNote}.`;
     renderCustomerReport();
   } catch {
     if (version === customerReportVersion) summary.textContent = 'Could not load customer visits. Close and reopen to retry.';
@@ -135,9 +243,13 @@ function showToast(message, isError = false, duration = 4000) {
 
 let feedbackData = [];
 let feedbackVersion = 0;
+let feedbackCanDelete = false;
+let feedbackDeleted = [];
 const feedbackReport = document.querySelector('#feedback-report');
 const feedbackRatingFilter = document.querySelector('#feedback-rating-filter');
 const feedbackRows = document.querySelector('#feedback-report-rows');
+const feedbackWindowAll = document.querySelector('#feedback-window-all');
+const feedbackDeletedHost = document.querySelector('#feedback-deleted');
 
 const visitedLabel = (value) => value === true ? 'Yes, visited before' : value === false ? 'No, first visit' : 'Not asked';
 const incentiveLabel = (item) => {
@@ -175,7 +287,83 @@ function feedbackEntry(item) {
   comment.className = 'bento-subtext';
   comment.textContent = item.comment || 'No written comment.';
   detail.append(summary, facts, comment);
+  // Removing a review is the super admin's job; the review is kept and can be restored.
+  if (feedbackCanDelete && item.id) {
+    const actions = document.createElement('div');
+    actions.className = 'feedback-actions';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'feedback-delete';
+    remove.textContent = 'Delete review';
+    remove.addEventListener('click', async () => {
+      const question = `Delete ${item.name || 'this'} review for ${item.outlet}? It moves to Deleted reviews and can be restored.`;
+      const confirmed = typeof window.confirm === 'function' ? window.confirm(question) : false;
+      if (!confirmed) return;
+      const reason = typeof window.prompt === 'function' ? window.prompt('Why is it being removed? (optional)', '') : '';
+      remove.disabled = true;
+      try {
+        const response = await fetch('/api/admin/feedback/delete', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: item.id, reason: reason || '' }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error);
+        showToast('Review deleted. It sits under Deleted reviews and can be restored.');
+        await loadFeedbackReport();
+      } catch (error) {
+        remove.disabled = false;
+        showToast(error.message || 'Could not delete the review.', true);
+      }
+    });
+    actions.append(remove);
+    detail.append(actions);
+  }
   return detail;
+}
+
+function renderDeletedFeedback() {
+  if (!feedbackDeletedHost || typeof feedbackDeletedHost.replaceChildren !== 'function') return;
+  feedbackDeletedHost.replaceChildren();
+  feedbackDeletedHost.hidden = !feedbackDeleted.length;
+  if (!feedbackDeleted.length) return;
+  const head = document.createElement('p');
+  head.className = 'feedback-deleted-head';
+  head.textContent = `Deleted reviews · ${feedbackDeleted.length}`;
+  feedbackDeletedHost.append(head);
+  for (const item of feedbackDeleted) {
+    const row = document.createElement('div');
+    row.className = 'feedback-deleted-row';
+    const text = document.createElement('p');
+    text.className = 'feedback-deleted-text';
+    const when = item.deleted_at
+      ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(item.deleted_at))
+      : 'unknown time';
+    text.textContent = `${item.name || 'Anonymous'} · ${item.rating}/5 · ${item.outlet} · removed ${when}${item.delete_reason ? ` · ${item.delete_reason}` : ''}`;
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'feedback-restore';
+    restore.textContent = 'Restore';
+    restore.addEventListener('click', async () => {
+      restore.disabled = true;
+      try {
+        const response = await fetch('/api/admin/feedback/restore', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: item.id }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error);
+        showToast('Review restored.');
+        await loadFeedbackReport();
+      } catch (error) {
+        restore.disabled = false;
+        showToast(error.message || 'Could not restore the review.', true);
+      }
+    });
+    row.append(text, restore);
+    feedbackDeletedHost.append(row);
+  }
 }
 
 function renderFeedbackReport() {
@@ -210,19 +398,34 @@ async function loadFeedbackReport() {
   const summary = document.querySelector('#feedback-report-summary');
   summary.textContent = 'Loading feedback…';
   const outlet = outletFilter.value;
+  const params = [];
+  if (outlet) params.push(`outlet=${encodeURIComponent(outlet)}`);
+  if (feedbackWindowAll && feedbackWindowAll.checked) params.push('all=1');
   try {
-    const response = await fetch('/api/admin/feedback' + (outlet ? '?outlet=' + encodeURIComponent(outlet) : ''));
+    const response = await fetch(withQuery('/api/admin/feedback', params));
     if (version !== feedbackVersion) return;
     if (response.status === 401) return showLogin();
     const payload = await response.json();
     if (version !== feedbackVersion) return;
     if (!response.ok) throw new Error(payload.error);
     feedbackData = payload.feedback;
+    feedbackCanDelete = Boolean(payload.canDelete);
+    feedbackDeleted = payload.deleted || [];
     const perOutlet = Object.entries(payload.byOutlet || {}).filter(([, count]) => count > 0).map(([name, count]) => name + ' ' + count).join(' · ');
-    summary.textContent = payload.total
-      ? payload.total + ' ' + (payload.total === 1 ? 'response' : 'responses') + ' · average ' + payload.average + '/5' + (perOutlet ? ' · ' + perOutlet : '') + '.'
-      : 'No feedback yet.';
+    // The desk watches the last 24 hours by default; a chosen range or "all time" widens it.
+    const windowLabel = payload.window?.hours ? `last ${payload.window.hours} hours`
+      : activeRange.mode === 'all' ? 'all time' : activeRange.label;
+    if (payload.total) {
+      summary.textContent = `${payload.total} ${payload.total === 1 ? 'response' : 'responses'} · ${windowLabel} · average ${payload.average}/5`
+        + (perOutlet ? ` · ${perOutlet}` : '')
+        + (payload.window?.hours ? ` · ${payload.allTimeTotal} all time` : '');
+    } else if (payload.allTimeTotal) {
+      summary.textContent = `No feedback in the ${windowLabel}. ${payload.allTimeTotal} ${payload.allTimeTotal === 1 ? 'response' : 'responses'} all time.`;
+    } else {
+      summary.textContent = 'No feedback yet.';
+    }
     renderFeedbackReport();
+    renderDeletedFeedback();
   } catch {
     if (version === feedbackVersion) summary.textContent = 'Could not load feedback. Close and reopen to retry.';
   }
@@ -232,6 +435,9 @@ feedbackReport.addEventListener('toggle', () => {
   if (feedbackReport.open) loadFeedbackReport();
 });
 feedbackRatingFilter.addEventListener('change', renderFeedbackReport);
+if (feedbackWindowAll && typeof feedbackWindowAll.addEventListener === 'function') {
+  feedbackWindowAll.addEventListener('change', () => { if (feedbackReport.open) loadFeedbackReport(); });
+}
 
 function showLogin(message = '') {
   customerReportVersion += 1;
@@ -458,9 +664,9 @@ async function loadLeads() {
     appliedPending = true;
   }
   const outlet = outletFilter.value;
-  exportLink.href = `/api/admin/export${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`;
+  exportLink.href = withQuery('/api/admin/export', outlet ? [`outlet=${encodeURIComponent(outlet)}`] : []);
   try {
-    const response = await fetch(`/api/admin/leads${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`);
+    const response = await fetch(withQuery('/api/admin/leads', outlet ? [`outlet=${encodeURIComponent(outlet)}`] : []));
     if (response.status === 401) {
       if (appliedPending) pendingOutlet = outlet;
       return showLogin();
@@ -480,6 +686,16 @@ async function loadLeads() {
     showDashboard();
     allCurrentLeads = payload.leads || [];
     totalCount.textContent = new Intl.NumberFormat('en-IN').format(payload.total);
+    const totalSubtext = document.querySelector('#total-subtext');
+    if (totalSubtext) {
+      totalSubtext.textContent = activeRange.mode === 'all'
+        ? 'Across Kampai, Basque & Embassy'
+        : `${activeRange.label} · ${payload.allTimeTotal} all time`;
+    }
+    const ledgerNote = document.querySelector('#ledger-section-head span');
+    if (ledgerNote) {
+      ledgerNote.textContent = activeRange.mode === 'all' ? 'Newest first' : `${payload.total} in range · ${activeRange.label}`;
+    }
     renderAllViews(allCurrentLeads);
     if (customerReport.open) loadCustomerReport();
     if (feedbackReport.open) loadFeedbackReport();

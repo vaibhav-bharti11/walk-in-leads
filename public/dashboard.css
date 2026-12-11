@@ -4,18 +4,24 @@
    low-opacity shadows so controls read as crisp on a light surface. */
 
 body.admin-page {
-  --dash-ground: #f1ece3;
-  --dash-ground-deep: #e9e2d6;
+  --dash-ground: #f1ece3;  --dash-ground-deep: #e9e2d6;
   --dash-card: #fffdf8;
   --dash-card-soft: #f8f3ea;
   --dash-ink: #1c2a22;
   --dash-ink-soft: #3d4a41;
-  --dash-muted: #6d746a;
+  --dash-muted: #62695f;
   --dash-line: rgba(28, 42, 34, 0.1);
   --dash-brass: #b0812f;
   --dash-brass-soft: rgba(176, 129, 47, 0.12);
   --dash-shadow: 0 1px 2px rgba(58, 45, 30, 0.06), 0 6px 16px rgba(58, 45, 30, 0.08);
   --dash-shadow-tight: 0 1px 2px rgba(58, 45, 30, 0.1);
+  /* The dark palette's text tokens, re-pointed for the light surface.
+     Loyalty and reservation styles read these, so nothing stays cream on cream. */
+  --porcelain: var(--dash-ink);
+  --ink-light: var(--dash-ink-soft);
+  --muted-light: #5b6259;
+  --line-light: rgba(28, 42, 34, 0.14);
+  --brass-glow: rgba(176, 129, 47, 0.12);
   color: var(--dash-ink) !important;
   background:
     radial-gradient(1100px 420px at 12% -8%, rgba(176, 129, 47, 0.09), transparent 62%),
@@ -362,3 +368,132 @@ body.admin-page .res-card__ref, body.admin-page .reservation-card .res-card__ref
   border-bottom: 1px dashed rgba(28, 42, 34, 0.28) !important;
 }
 body.admin-page .res-card__ref:hover { color: var(--dash-brass) !important; border-bottom-color: rgba(176, 129, 47, 0.6) !important }
+
+/* ---------- Contrast on the light surface ----------
+   The dark palette left cream and pale-muted text behind; on a cream card it disappears.
+   These rules are the readable pair for every surface the dashboard renders. */
+body.admin-page .feedback-facts dd { color: var(--dash-ink-soft) !important }
+body.admin-page .feedback-facts dt,
+body.admin-page .desk-panel label,
+body.admin-page .res-card__facts dt,
+body.admin-page .res-editor .res-field > span,
+body.admin-page .field-group label { color: #5b6259 !important }
+body.admin-page .feedback-outlet-heading { color: #8a631f !important }
+body.admin-page .ledger-kicker { color: #8a631f !important }
+body.admin-page .admin-brand-monogram { background: #8a631f !important; color: #fffdf8 !important }
+body.admin-page .sheet-link { color: #8a631f !important }
+body.admin-page .filter-pill.is-active { color: #7d5817 !important }
+body.admin-page .ledger-sub,
+body.admin-page .dash-section span,
+body.admin-page #ledger-section-head span { color: #5b6259 !important }
+body.admin-page .search-input-shell input::placeholder { color: #6b7268 !important }
+body.admin-page .date-view-btn.is-active { color: #7d5817 !important }
+body.admin-page .day-group-count { color: #7d5817 !important }
+body.admin-page .guest-card-mobile .card-time,
+body.admin-page .guest-card-mobile .card-visit-meta,
+body.admin-page .guest-card-mobile .card-source-meta { color: #5b6259 !important }
+body.admin-page .day-guest-meta, body.admin-page .day-guest-time { color: #5b6259 !important }
+
+/* ---------- Platform date range ---------- */
+body.admin-page .range-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.admin-page .range-select {
+  appearance: none; -webkit-appearance: none;
+  padding: 9px 30px 9px 13px; border-radius: 12px; cursor: pointer;
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important;
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236d746a' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 9px center !important; background-size: 13px !important;
+}
+body.admin-page .range-custom { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.admin-page .range-field {
+  display: inline-flex; align-items: center; gap: 6px; color: #5b6259 !important;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+}
+body.admin-page .range-field input {
+  color: var(--dash-ink) !important; background: var(--dash-card-soft) !important;
+  border: 1px solid var(--dash-line) !important; border-radius: 10px !important;
+  padding: 7px 9px; font-size: 12.5px;
+}
+body.admin-page .range-label {
+  margin: 0; color: #7d5817 !important; background: var(--dash-brass-soft) !important;
+  border: 1px solid rgba(176, 129, 47, 0.22) !important; border-radius: 999px;
+  padding: 4px 11px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+}
+@media (max-width: 767px) {
+  body.admin-page .controls-secondary .range-filter { flex: 1 1 100%; }
+  body.admin-page .range-select { flex: 1 1 auto; }
+  body.admin-page .range-custom { flex: 1 1 100%; }
+  body.admin-page .range-field { flex: 1 1 0; }
+  body.admin-page .range-field input { width: 100%; }
+}
+
+/* ---------- Customer retention: feedback beside the visits ---------- */
+body.admin-page .retention-feedback {
+  margin: 6px 0 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--dash-card-soft) !important; border: 1px solid var(--dash-line) !important;
+}
+body.admin-page .retention-feedback-head {
+  margin: 0 0 8px; color: #7d5817 !important; font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.1em; text-transform: uppercase;
+}
+body.admin-page .retention-feedback-item + .retention-feedback-item {
+  margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--dash-line);
+}
+body.admin-page .retention-feedback-line { margin: 0 0 3px; color: #5b6259 !important; font-size: 0.72rem; font-weight: 600 }
+body.admin-page .retention-feedback-comment { margin: 0; color: var(--dash-ink-soft) !important; font-size: 0.84rem; line-height: 1.45 }
+
+/* ---------- Guest feedback: window switch, delete and restore ---------- */
+body.admin-page .feedback-window {
+  display: inline-flex; align-items: center; gap: 7px; margin: 4px 0 10px;
+  color: #5b6259 !important; font-size: 0.76rem; font-weight: 600; cursor: pointer;
+}
+body.admin-page .feedback-window input { accent-color: #8a631f; width: 15px; height: 15px }
+body.admin-page .feedback-actions { display: flex; gap: 8px; margin: 6px 0 12px }
+body.admin-page .feedback-delete {
+  padding: 6px 12px; border-radius: 10px; cursor: pointer;
+  color: #a2413c !important; background: var(--dash-card) !important;
+  border: 1px solid rgba(162, 65, 60, 0.28) !important; font-size: 0.74rem; font-weight: 650;
+}
+body.admin-page .feedback-deleted { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--dash-line) }
+body.admin-page .feedback-deleted-head {
+  margin: 0 0 8px; color: #5b6259 !important; font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.1em; text-transform: uppercase;
+}
+body.admin-page .feedback-deleted-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 0; border-top: 1px solid var(--dash-line);
+}
+body.admin-page .feedback-deleted-row:first-of-type { border-top: 0 }
+body.admin-page .feedback-deleted-text { margin: 0; color: var(--dash-ink-soft) !important; font-size: 0.78rem }
+body.admin-page .feedback-restore {
+  flex: 0 0 auto; padding: 6px 12px; border-radius: 10px; cursor: pointer;
+  color: #7d5817 !important; background: var(--dash-card) !important;
+  border: 1px solid rgba(176, 129, 47, 0.35) !important; font-size: 0.74rem; font-weight: 650;
+}
+
+/* ---------- Loyalty desk: range counts, ledger import, past bookings ---------- */
+body.admin-page .loyalty-range-summary {
+  margin: 0 0 6px; color: #7d5817 !important; font-size: 0.74rem; font-weight: 700;
+  letter-spacing: 0.05em; text-transform: uppercase;
+}
+body.admin-page .res-past-note { margin: 4px 0 10px; color: #5b6259 !important; font-size: 0.78rem }
+body.admin-page .res-past-toggle {
+  padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  color: #7d5817 !important; background: var(--dash-card-soft) !important;
+  border: 1px solid rgba(176, 129, 47, 0.3) !important; font-size: 0.72rem; font-weight: 650;
+}
+
+/* The window switch reads as a sentence, not a label. */
+body.admin-page .feedback-window { text-transform: none !important; letter-spacing: 0 !important; font-size: 0.8rem !important }
+@media (max-width: 767px) {
+  body.admin-page #loyalty-panel .panel-head { flex-wrap: wrap; row-gap: 8px }
+  body.admin-page #loyalty-panel .panel-head h2 { flex: 1 1 100% }
+  body.admin-page #loyalty-panel .panel-head .ghost-btn { flex: 1 1 0; font-size: 0.74rem; padding: 8px 10px }
+}
+body.admin-page .guest-list .pts { color: #7d5817 !important }
+
+body.admin-page .admin-wordmark { color: #7d5817 !important }
+body.admin-page .res-editor .res-action--close { color: #5b6259 !important }
+body.admin-page .res-editor .res-action--close:hover { color: #7d5817 !important }
+body.admin-page .res-past-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }

@@ -62,6 +62,15 @@ function renderRules() {
   if (!settings) return;
   const scope = state.outlet ? outletLabel(state.outlet) : 'all outlets';
   $('#rules-line').textContent = `${scope}: earn 1 point for every ${money(settings.rupeesPerPoint)} on the bill. Each point is worth ${money(settings.pointValueRupees)}. Redeem from ${settings.minRedeemPoints} points in steps of ${settings.redeemStepPoints}. Points expire ${settings.expiryMonths} months after they are earned.`;
+  // The range counts sit next to the rules so the desk can read the programme the same way as the ledger.
+  const summary = $('#loyalty-range-summary');
+  if (summary) {
+    const range = typeof window.ledgerRange === 'function' ? window.ledgerRange() : { mode: 'all', label: 'All time' };
+    const counts = state.summary || {};
+    summary.textContent = range.mode === 'all'
+      ? `${counts.enrolled ?? 0} guests in the programme · ${counts.visits ?? 0} visits logged · ${counts.redemptions ?? 0} redemptions.`
+      : `${range.label} · ${counts.enrolled ?? 0} enrolled · ${counts.visits ?? 0} visits · ${counts.redemptions ?? 0} redemptions.`;
+  }
 }
 
 const SETTING_FIELDS = ['rupeesPerPoint', 'pointValueRupees', 'minRedeemPoints', 'redeemStepPoints', 'expiryMonths', 'offerDiscount', 'offerDrink', 'offerMessage'];
@@ -174,6 +183,11 @@ function renderDetail(detail) {
   const { guest, events } = detail;
   $('#guest-card').hidden = false;
   $('#guest-name').textContent = guest.name;
+  if (detail.enrolledFromLedger) {
+    note($('#card-note'), `${guest.name} was in the guest ledger, so they were added to the programme just now. No points yet.`);
+  } else {
+    note($('#card-note'), '');
+  }
   $('#guest-meta').textContent = `${guest.mobile}${guest.birthday ? ` · Birthday ${guest.birthday}` : ''} · ${guest.visits} visit${guest.visits === 1 ? '' : 's'}${guest.outlets && guest.outlets.length ? ` · ${guest.outlets.map(outletLabel).join(', ')}` : ''}`;
   $('#guest-balance').textContent = `${guest.points} points · worth ${money(guest.points * (state.settings ? state.settings.pointValueRupees : 1))}`;
   const visitForm = $('#visit-form');
@@ -211,12 +225,18 @@ async function openGuest(mobile) {
 }
 
 async function load() {
-  const query = state.outlet ? `?outlet=${encodeURIComponent(state.outlet)}` : '';
+  const params = [];
+  if (state.outlet) params.push(`outlet=${encodeURIComponent(state.outlet)}`);
+  const range = typeof window.ledgerRange === 'function' ? window.ledgerRange() : { from: '', to: '' };
+  if (range.from) params.push(`from=${encodeURIComponent(range.from)}`);
+  if (range.to) params.push(`to=${encodeURIComponent(range.to)}`);
+  const query = params.length ? `?${params.join('&')}` : '';
   const data = await api(`/api/admin/loyalty${query}`);
   state.settings = data.settings;
   state.overview = data.overview;
   state.canEditDefault = data.canEditDefault;
   state.sheet = data.sheet;
+  state.summary = data.summary;
   state.guests = data.guests;
   state.offers = data.offers;
   state.allowedOutlets = data.allowedOutlets;
@@ -287,6 +307,28 @@ $('#close-guest').addEventListener('click', () => {
   $('#guest-card').hidden = true;
   state.selected = null;
 });
+
+const importButton = $('#import-leads');
+if (importButton) {
+  importButton.addEventListener('click', async () => {
+    importButton.disabled = true;
+    const label = importButton.textContent;
+    importButton.textContent = 'Adding…';
+    try {
+      const result = await api('/api/admin/loyalty/import', { method: 'POST', body: JSON.stringify({}) });
+      importButton.textContent = label;
+      window.alert(`${result.added} guest${result.added === 1 ? '' : 's'} added from the guest ledger. ${result.known} were already in the programme.`);
+      await load();
+    } catch (error) {
+      importButton.textContent = label;
+      window.alert(error.message);
+    } finally {
+      importButton.disabled = false;
+    }
+  });
+}
+
+document.addEventListener('range-changed', () => { if (document.querySelector('#loyalty-report')?.open) refresh(); });
 
 $('#visit-form').addEventListener('submit', async (event) => {
   event.preventDefault();

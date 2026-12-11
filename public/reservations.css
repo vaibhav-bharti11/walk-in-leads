@@ -412,7 +412,7 @@ select[data-skin] {
 .thankyou-modal .incentive-glass{border:0 !important;background:transparent !important;box-shadow:none !important}
 
 /* Attribution for the licensed glass photograph on the feedback page: one quiet line. */
-.photo-credit { margin: 18px 0 0; text-align: center; font-size: 10px; line-height: 1.5; color: var(--guest-muted, #ab9f96); opacity: 0.55; letter-spacing: 0; white-space: nowrap; }
+.photo-credit { margin: 18px 0 0; text-align: center; font-size: 10px; line-height: 1.5; color: #6f665e; opacity: 0.9; letter-spacing: 0; white-space: nowrap; }
 
 /* Guest ledger: collapse control in the section header. */
 body.admin-page #ledger-section-head { align-items: center; }
@@ -481,3 +481,11 @@ body.admin-page .filter-pills-scroll { flex: 1 1 100%; width: 100%; max-width: 1
 @media (max-width: 767px) {
   body.admin-page .filter-pill { scroll-snap-align: start; }
 }
+
+/* Small caps labels on the light booking panel need a deeper accent to stay legible. */
+.booking-header p { color: #8e4a63 }
+
+/* Selected chips and step labels on the light booking panel: deeper accent so they stay legible. */
+.date-options button.is-selected, .time-options button.is-selected,
+.date-options button.is-selected small, .date-options button.is-selected b { color: #7d5817 !important }
+.section-heading p { color: #8e4a63 }

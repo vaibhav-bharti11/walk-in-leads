@@ -13,16 +13,49 @@
   dateField.append(dateLabel,date);
   const refresh=document.createElement('button'); refresh.type='button'; refresh.textContent='Check reservations';
   const status=document.createElement('p'); status.setAttribute('role','status');
+  const pastNote=document.createElement('p'); pastNote.className='res-past-note';
+  const pastText=document.createElement('span'); pastText.className='res-past-text';
+  const pastToggle=document.createElement('button'); pastToggle.type='button'; pastToggle.className='res-past-toggle'; pastToggle.hidden=true;
+  pastNote.append(pastText,pastToggle);
   const list=document.createElement('div');
   panel.append(heading,help);
-  panel.append(search,dateField,refresh,status,list);
+  panel.append(search,dateField,refresh,status,pastNote,list);
   const ledgerHead=document.querySelector('#ledger-section-head');
   const customerReport=document.querySelector('#customer-report');
   if(ledgerHead) ledgerHead.insertAdjacentElement('beforebegin',panel);
   else if(customerReport) customerReport.insertAdjacentElement('afterend',panel);
   else host.append(panel);
+  // The programme desk sits under reservations, not above them.
+  const loyaltyPanel=document.querySelector('#loyalty-report');
+  if(loyaltyPanel) panel.insertAdjacentElement('afterend',loyaltyPanel);
 
   let records=[];
+  let hiddenPast=0;
+  let showPast=false;
+
+  function rangeParams() {
+    const range = typeof window.ledgerRange === 'function' ? window.ledgerRange() : { from: '', to: '' };
+    const params = [];
+    if (range.from) params.push(`from=${encodeURIComponent(range.from)}`);
+    if (range.to) params.push(`to=${encodeURIComponent(range.to)}`);
+    if (showPast) params.push('past=1');
+    return params.length ? `?${params.join('&')}` : '';
+  }
+
+  function ranged() {
+    const range = typeof window.ledgerRange === 'function' ? window.ledgerRange() : { from: '', to: '' };
+    return Boolean(range.from || range.to);
+  }
+
+  function renderPastNote() {
+    pastToggle.hidden = true;
+    if (ranged()) { pastText.textContent = 'Showing the chosen dates, past bookings included.'; return; }
+    if (showPast) { pastText.textContent = 'Past bookings are showing. '; pastToggle.hidden = false; pastToggle.textContent = 'Hide past'; return; }
+    if (!hiddenPast) { pastText.textContent = ''; return; }
+    pastText.textContent = `${hiddenPast} past booking${hiddenPast===1?'':'s'} hidden. `;
+    pastToggle.hidden = false;
+    pastToggle.textContent = `Show past (${hiddenPast})`;
+  }
 
   const STATUS_TEXT={pending:'Pending',confirmed:'Confirmed',arrived:'Arrived',seated:'Seated',completed:'Completed',declined:'Declined',cancelled:'Cancelled','no-show':'No-show'};
   // One primary step, at most one secondary step, and the destructive steps kept apart.
@@ -45,9 +78,12 @@
 
   function load() {
     return (async()=>{ try {
-      const response=await fetch('/api/admin/reservations'); const data=await response.json();
+      const response=await fetch(`/api/admin/reservations${rangeParams()}`); const data=await response.json();
       if(!response.ok) throw new Error(data.error);
-      records=data.reservations; status.textContent=`${records.filter(r=>r.status==='pending').length} pending requests. Updated ${new Date().toLocaleTimeString()}.`; render();return true;
+      records=data.reservations; hiddenPast=data.hiddenPast||0;
+      const pending=records.filter(r=>r.status==='pending').length;
+      status.textContent=`${pending} pending request${pending===1?'':'s'} · ${ranged()?'chosen dates':'today and ahead'} · updated ${new Date().toLocaleTimeString()}.`;
+      renderPastNote(); render();return true;
     } catch(e) { records=[]; list.replaceChildren(); status.textContent=e.message;return false; } })();
   }
 
@@ -187,6 +223,8 @@
   }
 
   refresh.onclick=load;search.oninput=render;date.onchange=render;
+  pastToggle.onclick=()=>{ showPast=!showPast; load(); };
+  document.addEventListener('range-changed',()=>{ showPast=false; load(); });
   document.querySelector('#outlet-filter')?.addEventListener('change',render);
   document.querySelector('#outlet-select')?.addEventListener('change',render);
   document.querySelectorAll('.filter-pill').forEach(b=>b.addEventListener('click',()=>setTimeout(render,0)));

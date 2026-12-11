@@ -145,7 +145,8 @@ body.admin-page {
   --neu-dark: rgba(38, 28, 22, 0.16);
   --neu-light: rgba(255, 255, 255, 0.95);
   --neu-ink: #221a17;
-  --neu-accent: #a8762c;
+  /* Deep enough to read as text on cream: the old brass sat at 3.9:1. */
+  --neu-accent: #7d5817;
 }
 body.reservation-page :is(.seating-options label, .choice-group label) {
   background: var(--neu-surface) !important;
