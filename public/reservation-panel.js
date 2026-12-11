@@ -66,6 +66,22 @@
     label.field=input; return label;
   }
 
+  function refFact(id) {
+    const wrap=document.createElement('div'), dt=document.createElement('dt'), dd=document.createElement('dd');
+    dt.textContent='Reference';
+    const btn=document.createElement('button'); btn.type='button'; btn.className='res-card__ref';
+    const short=id.slice(0,8)+'…';
+    btn.title=`${id} — click to copy`;
+    btn.textContent=short;
+    btn.setAttribute('aria-label',`Copy booking reference ${id}`);
+    btn.onclick=async()=>{
+      try { await navigator.clipboard.writeText(id); btn.textContent='Copied'; }
+      catch { btn.textContent='Press to copy'; }
+      setTimeout(()=>{ btn.textContent=short; },1400);
+    };
+    dd.append(btn); wrap.append(dt,dd); return wrap;
+  }
+
   function switchField(title,hint) {
     const label=document.createElement('label'); label.className='res-switch';
     const input=document.createElement('input'); input.type='checkbox';
@@ -135,7 +151,7 @@
       head.append(ident,pill);
 
       const facts=document.createElement('dl'); facts.className='res-card__facts';
-      for(const node of [fact('Date',r.date),fact('Time',r.time),fact('Party',`${r.pax} guests`),fact('Arriving',r.actual_pax?`${r.actual_pax} guests`:null),fact('Table',r.table_number),fact('Phone',r.mobile),fact('Reference',r.id)]) if(node) facts.append(node);
+      for(const node of [fact('Date',r.date),fact('Time',r.time),fact('Party',`${r.pax} guests`),fact('Arriving',r.actual_pax?`${r.actual_pax} guests`:null),fact('Table',r.table_number),fact('Phone',r.mobile),refFact(r.id)]) if(node) facts.append(node);
 
       card.append(head,facts);
       if(r.notes){const note=document.createElement('p'); note.className='res-card__note'; note.textContent=r.notes; card.append(note);}

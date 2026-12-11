@@ -339,3 +339,26 @@ body.admin-page .res-card__status[data-status="declined"],body.admin-page .res-c
 body.admin-page .customer-report{padding:2px 18px !important;min-height:0}
 body.admin-page .customer-report[open]{padding-bottom:14px !important}
 body.admin-page .customer-report > summary{padding:13px 0 !important;font-size:.84rem}
+
+/* Programme rows: brass marker on the left, chevron on the right, so they read as openable. */
+body.admin-page .customer-report > summary { justify-content: flex-start; }
+body.admin-page .customer-report > summary::before {
+  content: ""; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--dash-brass); box-shadow: 0 0 0 3px rgba(176, 129, 47, 0.14);
+}
+body.admin-page .customer-report > summary::after {
+  content: ""; margin-left: auto; flex: 0 0 auto; width: 8px; height: 8px;
+  border-right: 1.6px solid #9a9184; border-bottom: 1.6px solid #9a9184;
+  transform: rotate(45deg) translateY(-2px); transition: transform 0.2s ease;
+}
+body.admin-page .customer-report[open] > summary::after { transform: rotate(-135deg) translateY(-2px) }
+
+/* Booking reference: short, copyable, full value in the tooltip. */
+body.admin-page .res-card__ref, body.admin-page .reservation-card .res-card__ref {
+  padding: 0 !important; min-height: 0; border: 0 !important; border-radius: 0 !important;
+  background: none !important; background-image: none !important; box-shadow: none !important;
+  color: var(--dash-ink-soft) !important; font: inherit !important; font-size: 0.86rem !important;
+  font-variant-numeric: tabular-nums; text-shadow: none !important; cursor: pointer;
+  border-bottom: 1px dashed rgba(28, 42, 34, 0.28) !important;
+}
+body.admin-page .res-card__ref:hover { color: var(--dash-brass) !important; border-bottom-color: rgba(176, 129, 47, 0.6) !important }
