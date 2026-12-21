@@ -13,7 +13,7 @@
     <link rel="preload" as="image" href="/brands/embassy-cp.jpg">
     <link rel="preload" as="image" href="/brands/embassy-elan.jpg">
     <link rel="preload" as="image" href="/brands/embassy-vk.jpg">
-    <link rel="stylesheet" href="/styles.css?v=15">
+    <link rel="stylesheet" href="/styles.css?v=16">
     <script src="/vendor/gsap.min.js" defer></script>
     <script src="/guest.js?v=16" defer></script>
     <link rel="stylesheet" href="/reservations.css?v=2">
@@ -28,18 +28,28 @@
           <span class="group-crest" aria-hidden="true">AH</span>
           <span class="group-title">Avantika Hospitality</span>
         </a>
-        <div class="outlet-picker glass-control">
-          <label for="outlet-select">Restaurant</label>
-          <div class="select-shell">
-            <select id="outlet-select" name="outlet" aria-label="Choose restaurant">
-              <option value="Kampai">Kampai · Aerocity</option>
-              <option value="Basque">Basque · Dehradun</option>
-              <option value="Embassy — Connaught Place">The Embassy · Connaught Place</option>
-              <option value="Embassy — Elan Epic">The Embassy · Elan Epic</option>
-              <option value="Embassy — Vasant Kunj">The Embassy · Vasant Kunj</option>
-            </select>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg>
+        <div class="header-actions">
+          <div class="outlet-picker glass-control">
+            <label for="outlet-select">Restaurant</label>
+            <div class="select-shell">
+              <select id="outlet-select" name="outlet" aria-label="Choose restaurant">
+                <option value="Kampai">Kampai · Aerocity</option>
+                <option value="Basque">Basque · Dehradun</option>
+                <option value="Embassy — Connaught Place">The Embassy · Connaught Place</option>
+                <option value="Embassy — Elan Epic">The Embassy · Elan Epic</option>
+                <option value="Embassy — Vasant Kunj">The Embassy · Vasant Kunj</option>
+              </select>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5"/></svg>
+            </div>
           </div>
+          <a id="feedback-qr-link" class="staff-portal-link glass-control" href="/feedback-qr?venue=kampai" target="_blank" rel="noopener" title="Show the feedback QR for guests">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>
+            <span class="staff-portal-link__full">Feedback QR</span><span class="staff-portal-link__short">Feedback</span>
+          </a>
+          <a class="staff-portal-link glass-control" href="/admin" aria-label="Staff Guest Book" title="Staff Guest Book">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Staff</span>
+          </a>
         </div>
       </header>
 
@@ -162,12 +172,5 @@
       <button id="dismiss-duplicate-visit" class="primary-action liquid-button" type="button">Back to form</button>
     </dialog>
 
-    <a id="feedback-qr-link" class="staff-portal-link staff-portal-link--left" href="/feedback-qr?venue=kampai" target="_blank" rel="noopener" title="Show the feedback QR for guests">
-      <span>Feedback QR</span>
-    </a>
-    <a class="staff-portal-link" href="/admin" aria-label="Staff Guest Book" title="Staff Guest Book">
-      <svg viewBox="0 0 24 24" aria-hidden="true" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span>Staff</span>
-    </a>
   </body>
 </html>

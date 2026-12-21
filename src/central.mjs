@@ -8,7 +8,7 @@ export const METRIC_KEYS = Object.freeze([
   // the seven numbers the owner asked for
   'attendance_pct', 'staff_present', 'walkins', 'reservations', 'sales', 'rating', 'service_report_completion',
   // extras the dashboard already displays
-  'walkin_guests', 'repeat_guests', 'feedback_responses', 'customer_numbers_collected',
+  'walkin_guests', 'repeat_guests', 'feedback_responses', 'avg_food', 'avg_service', 'customer_numbers_collected',
   'staff_total', 'staff_absent', 'staff_late', 'staff_half_day',
   'reports_scheduled', 'reports_submitted', 'reports_missed', 'reports_awaiting',
 ]);
@@ -93,14 +93,26 @@ export function buildSnapshotDays({ leads = [], feedback = [], reservations = []
     const value = Number(item.rating);
     if (!Number.isFinite(value)) continue;
     const key = `${date}|${outlet}`;
-    const current = ratings.get(key) ?? { sum: 0, count: 0 };
-    ratings.set(key, { sum: current.sum + value, count: current.count + 1 });
+    const current = ratings.get(key) ?? { sum: 0, count: 0, foodSum: 0, foodCount: 0, serviceSum: 0, serviceCount: 0 };
+    const food = Number(item.food_rating);
+    const service = Number(item.service_rating);
+    ratings.set(key, {
+      sum: current.sum + value,
+      count: current.count + 1,
+      foodSum: current.foodSum + (Number.isFinite(food) ? food : 0),
+      foodCount: current.foodCount + (Number.isFinite(food) ? 1 : 0),
+      serviceSum: current.serviceSum + (Number.isFinite(service) ? service : 0),
+      serviceCount: current.serviceCount + (Number.isFinite(service) ? 1 : 0),
+    });
   }
-  for (const [key, { sum, count }] of ratings) {
+  for (const [key, agg] of ratings) {
     const [date, outlet] = key.split('|');
     const entry = day(date, outlet).metrics;
-    entry.rating = round1(sum / count);
-    entry.feedback_responses = count;
+    entry.rating = round1(agg.sum / agg.count);
+    entry.feedback_responses = agg.count;
+    // Only days where guests actually answered the two questions carry these.
+    if (agg.foodCount) entry.avg_food = round1(agg.foodSum / agg.foodCount);
+    if (agg.serviceCount) entry.avg_service = round1(agg.serviceSum / agg.serviceCount);
   }
 
   // Distinct phone numbers captured that day, per outlet.

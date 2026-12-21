@@ -6,10 +6,10 @@
     <meta name="referrer" content="no-referrer">
     <meta name="theme-color" content="#14241c">
     <title>Share your feedback</title>
-    <link rel="stylesheet" href="/reservations.css?v=6">
-    <script type="module" src="/feedback.js?v=2"></script>
+    <link rel="stylesheet" href="/reservations.css?v=7">
+    <script type="module" src="/feedback.js?v=3"></script>
   </head>
-  <body class="reservation-page" data-venue="basque">
+  <body class="reservation-page feedback-page" data-venue="basque">
     <main class="reservation-shell">
       <section class="reservation-stage" aria-labelledby="feedback-title">
         <div class="booking-panel">
@@ -19,6 +19,12 @@
           </header>
           <form id="feedback-form" class="booking-form" novalidate>
             <div class="booking-step">
+              <fieldset class="choice-group" data-question="visited">
+                <legend id="visited-legend">Have you visited us before?</legend>
+                <div class="date-options binary-options"><button type="button" data-value="yes"><b>Yes</b></button><button type="button" data-value="no"><b>No</b></button></div>
+                <input name="visited_before" type="hidden">
+                <p class="field-error" role="alert"></p>
+              </fieldset>
               <fieldset class="choice-group" data-question="food">
                 <legend>How was the food?</legend>
                 <div class="date-options rating-options"><button type="button" data-value="1"><small>Very poor</small><b>1</b></button><button type="button" data-value="2"><small>Poor</small><b>2</b></button><button type="button" data-value="3"><small>Okay</small><b>3</b></button><button type="button" data-value="4"><small>Good</small><b>4</b></button><button type="button" data-value="5"><small>Excellent</small><b>5</b></button></div>
@@ -32,14 +38,28 @@
                 <p class="field-error" role="alert"></p>
               </fieldset>
               <label class="field field--full"><span>Anything you would like to add? <small>Optional</small></span><textarea name="comment" maxlength="1000" rows="4" placeholder="Tell us about your visit"></textarea></label>
-              <div class="booking-grid">
-                <label class="field"><span>Your name</span><input name="name" autocomplete="name" maxlength="80" placeholder="Your name" required><p class="field-error" role="alert"></p></label>
-                <label class="field"><span>Mobile number</span><input name="mobile" autocomplete="tel" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile number" required><p class="field-error" role="alert"></p></label>
-              </div>
+              <label class="field field--full"><span>Your name</span><input name="name" autocomplete="name" maxlength="80" placeholder="Your name" required><p class="field-error" role="alert"></p></label>
               <button class="reserve-action" type="submit"><span>Send feedback</span></button>
             </div>
           </form>
           <div id="feedback-result" class="booking-result" aria-live="polite"></div>
+          <section id="feedback-incentive" class="booking-result incentive-block" aria-live="polite" hidden>
+            <h2 id="incentive-title">One more thing</h2>
+            <p class="incentive-question">Would you like a discount and a complimentary drink on your next visit?</p>
+            <div class="step-actions incentive-actions" id="incentive-choices">
+              <button type="button" class="reserve-action" id="incentive-yes"><span>Yes, please</span></button>
+              <button type="button" class="text-action" id="incentive-no">No, thank you</button>
+            </div>
+            <form id="incentive-form" class="booking-form" novalidate hidden>
+              <div class="booking-grid">
+                <label class="field"><span>Your name</span><input name="name" autocomplete="name" maxlength="80" placeholder="Your name" required><p class="field-error" role="alert"></p></label>
+                <label class="field"><span>Mobile number</span><input name="mobile" autocomplete="tel" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile number" required><p class="field-error" role="alert"></p></label>
+              </div>
+              <label class="field field--full"><span>Your birthday</span><input name="birthday" type="date" required><p class="field-error" role="alert"></p></label>
+              <button class="reserve-action" type="submit"><span>Send me the offer</span></button>
+            </form>
+            <div id="incentive-result" class="booking-result" aria-live="polite"></div>
+          </section>
         </div>
       </section>
     </main>

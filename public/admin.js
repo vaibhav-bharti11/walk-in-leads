@@ -139,6 +139,45 @@ const feedbackReport = document.querySelector('#feedback-report');
 const feedbackRatingFilter = document.querySelector('#feedback-rating-filter');
 const feedbackRows = document.querySelector('#feedback-report-rows');
 
+const visitedLabel = (value) => value === true ? 'Yes, visited before' : value === false ? 'No, first visit' : 'Not asked';
+const incentiveLabel = (item) => {
+  const offer = item.incentive;
+  if (!offer?.opt_in) return item.channel === 'whatsapp' ? 'Not offered on WhatsApp' : 'Not opted in';
+  const birthday = offer.birthday ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(offer.birthday + 'T00:00:00Z')) : 'no birthday';
+  const sheet = offer.sheet === 'synced' ? 'added to Google Sheet' : offer.sheet === 'not_configured' ? 'Google Sheet not configured' : 'Google Sheet write failed';
+  return 'Yes · birthday ' + birthday + ' · ' + sheet;
+};
+
+function feedbackEntry(item) {
+  const detail = document.createElement('details');
+  detail.className = 'customer-report-entry';
+  detail.open = true;
+  const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(item.created_at));
+  const summary = document.createElement('summary');
+  summary.textContent = (item.name || 'Anonymous') + ' · ' + item.rating + '/5 · ' + when;
+  const facts = document.createElement('dl');
+  facts.className = 'feedback-facts';
+  const rows = [
+    ['Visited before', visitedLabel(item.visited_before)],
+    ['Rating', item.food_rating ? item.rating + '/5 overall · food ' + item.food_rating + '/5 · service ' + item.service_rating + '/5' : item.rating + '/5'],
+    ['Contact', item.mobile ? formatMobile(item.mobile) : 'No number given'],
+    ['Channel', item.channel === 'whatsapp' ? 'WhatsApp' : 'Scan page'],
+    ['Offer opt-in', incentiveLabel(item)],
+  ];
+  for (const [label, value] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    facts.append(dt, dd);
+  }
+  const comment = document.createElement('p');
+  comment.className = 'bento-subtext';
+  comment.textContent = item.comment || 'No written comment.';
+  detail.append(summary, facts, comment);
+  return detail;
+}
+
 function renderFeedbackReport() {
   const mode = feedbackRatingFilter.value;
   const items = feedbackData.filter((item) => mode === 'all' || (mode === 'low' ? item.rating <= 3 : item.rating === Number(mode)));
@@ -148,20 +187,19 @@ function renderFeedbackReport() {
     empty.className = 'bento-subtext';
     empty.textContent = 'No feedback matches this filter.';
     feedbackRows.append(empty);
+    return;
   }
+  const grouped = new Map();
   for (const item of items) {
-    const detail = document.createElement('details');
-    detail.className = 'customer-report-entry';
-    detail.open = true;
-    const summary = document.createElement('summary');
-    const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(item.created_at));
-    const who = [item.name, item.mobile ? formatMobile(item.mobile) : ''].filter(Boolean).join(' · ') || 'Anonymous';
-    summary.textContent = `${item.outlet} · ${item.rating}/5${item.food_rating ? ` (food ${item.food_rating}, service ${item.service_rating})` : ''} · ${who} · ${when} · ${item.channel === 'whatsapp' ? 'WhatsApp' : 'Scan page'}`;
-    const text = document.createElement('p');
-    text.className = 'bento-subtext';
-    text.textContent = item.comment || 'No written comment.';
-    detail.append(summary, text);
-    feedbackRows.append(detail);
+    if (!grouped.has(item.outlet)) grouped.set(item.outlet, []);
+    grouped.get(item.outlet).push(item);
+  }
+  for (const [outlet, entries] of grouped) {
+    const heading = document.createElement('p');
+    heading.className = 'feedback-outlet-heading';
+    heading.textContent = outlet + ' · ' + entries.length + ' ' + (entries.length === 1 ? 'response' : 'responses');
+    feedbackRows.append(heading);
+    for (const entry of entries) feedbackRows.append(feedbackEntry(entry));
   }
 }
 
@@ -173,15 +211,16 @@ async function loadFeedbackReport() {
   summary.textContent = 'Loading feedback…';
   const outlet = outletFilter.value;
   try {
-    const response = await fetch(`/api/admin/feedback${outlet ? `?outlet=${encodeURIComponent(outlet)}` : ''}`);
+    const response = await fetch('/api/admin/feedback' + (outlet ? '?outlet=' + encodeURIComponent(outlet) : ''));
     if (version !== feedbackVersion) return;
     if (response.status === 401) return showLogin();
     const payload = await response.json();
     if (version !== feedbackVersion) return;
     if (!response.ok) throw new Error(payload.error);
     feedbackData = payload.feedback;
+    const perOutlet = Object.entries(payload.byOutlet || {}).filter(([, count]) => count > 0).map(([name, count]) => name + ' ' + count).join(' · ');
     summary.textContent = payload.total
-      ? `${payload.total} ${payload.total === 1 ? 'response' : 'responses'} · average ${payload.average}/5${outlet ? ` for ${outlet}` : ' across your outlets'}.`
+      ? payload.total + ' ' + (payload.total === 1 ? 'response' : 'responses') + ' · average ' + payload.average + '/5' + (perOutlet ? ' · ' + perOutlet : '') + '.'
       : 'No feedback yet.';
     renderFeedbackReport();
   } catch {

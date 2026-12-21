@@ -29,6 +29,12 @@ export function normalizeMobile(value) {
   return /^[6-9]\d{9}$/.test(mobile) ? mobile : '';
 }
 
+// The Embassy outlets ask about the whole brand; the others ask about themselves.
+const EMBASSY_VENUES = new Set(['embassy-vk', 'embassy-elan']);
+export function visitedQuestion(venue) {
+  return EMBASSY_VENUES.has(venue) ? 'Have you visited us or any of our other outlets before?' : 'Have you visited us before?';
+}
+
 export function validateFeedback(input) {
   if (!Object.hasOwn(VENUES, input.venue)) fail('Choose an available restaurant.');
   const part = (value, label) => {
@@ -47,11 +53,30 @@ export function validateFeedback(input) {
   const name = String(input.name || '').trim();
   if (!name) fail('Please enter your name.');
   if (name.length > 80) fail('Name must be under 80 characters.');
+  // The number is no longer asked at first submission; it arrives with the discount opt-in.
   const rawMobile = String(input.mobile || '').trim();
   const mobile = rawMobile ? normalizeMobile(rawMobile) : '';
-  if (!mobile) fail('Enter a valid 10-digit mobile number.');
+  if (rawMobile && !mobile) fail('Enter a valid 10-digit mobile number.');
+  const visitedRaw = input.visited_before;
+  const visited = typeof visitedRaw === 'boolean' ? visitedRaw
+    : { yes: true, no: false }[String(visitedRaw ?? '').trim().toLowerCase()];
+  if (typeof visited !== 'boolean') fail('Tell us whether you have visited us before.');
   if (!/^[a-zA-Z0-9-]{16,80}$/.test(input.request_id || '')) fail('Invalid request identifier. Refresh the page.');
-  return { venue: input.venue, outlet: VENUES[input.venue].name, rating, ...(hasParts ? { food_rating: food, service_rating: service } : {}), comment, name, mobile };
+  return { venue: input.venue, outlet: VENUES[input.venue].name, rating, ...(hasParts ? { food_rating: food, service_rating: service } : {}), comment, name, mobile, visited_before: visited };
+}
+
+// The discount opt-in collected after the feedback is submitted.
+export function validateIncentive(input) {
+  const name = String(input.name || '').trim();
+  if (!name) fail('Please enter your name.');
+  if (name.length > 80) fail('Name must be under 80 characters.');
+  const mobile = normalizeMobile(input.mobile);
+  if (!mobile) fail('Enter a valid 10-digit mobile number.');
+  const birthday = String(input.birthday || '').trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(birthday) ? new Date(`${birthday}T00:00:00Z`) : null;
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== birthday) fail('Enter a valid birthday.');
+  if (parsed.getUTCFullYear() < 1900 || parsed.getTime() > Date.now()) fail('Enter a valid birthday.');
+  return { name, mobile, birthday };
 }
 
 // What the guest is allowed to see after submitting. Low ratings never get a review prompt.
@@ -104,9 +129,16 @@ export function createFeedbackStore({ databasePath, connectionString }) {
       return rows.length > 0;
     },
     markWhatsAppMessage: (messageId) => insert({ id: 'wamid:' + messageId, channel: 'whatsapp-seen', status: 'complete' }),
+    async get(id) {
+      const rows = await q('SELECT payload FROM feedback WHERE id=$1', [id]);
+      return parse(rows)[0] || null;
+    },
     async list(outlets) {
-      const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' ORDER BY updated_at DESC LIMIT 500"));
-      return rows.filter((row) => outlets.includes(row.outlet));
+      const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' LIMIT 500"));
+      // Newest visit first; the discount opt-in updates the row, so order on the visit date, not updated_at.
+      return rows
+        .filter((row) => outlets.includes(row.outlet))
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     },
     async close() { await ready; if (pool) await pool.end(); else sqlite.close(); },
   };

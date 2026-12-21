@@ -77,7 +77,7 @@ test('central snapshot returns the full metric set and no guest identity', async
     assert.equal((await fetch(`${app.baseUrl}/api/feedback`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ venue: 'kampai', rating: 4, name: 'Private Guest', mobile: '9876543210', comment: '', request_id: 'abcdefghijklmnop1234' }),
+      body: JSON.stringify({ venue: 'kampai', food_rating: 4, service_rating: 5, name: 'Private Guest', mobile: '9876543210', comment: '', visited_before: false, request_id: 'abcdefghijklmnop1234' }),
     })).status, 201);
 
     // Wide enough to include today, which is where the feedback lands.
