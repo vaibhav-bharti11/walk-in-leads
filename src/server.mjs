@@ -391,12 +391,14 @@ export function createApp({
         const to = url.searchParams.get('to') || '';
         if (!validDate(from) || !validDate(to) || to < from) return json(response, 400, { error: 'Choose a valid date range.' });
         if ((Date.parse(to) - Date.parse(from)) / 864e5 + 1 > 400) return json(response, 400, { error: 'Choose a range of 400 days or fewer.' });
-        const [leads, feedbackItems, bookings] = await Promise.all([
+        const [leads, feedbackItems, bookings, loyaltyRows] = await Promise.all([
           store.list({}),
           feedback ? feedback.list(OUTLETS) : [],
           reservations ? reservations.list() : [],
+          // Counts only: members and the points ledger, never a name or a number.
+          loyalty ? loyalty.summaryRows() : Promise.resolve({ guests: [], events: [] }),
         ]);
-        const snapshot = buildSnapshotDays({ leads, feedback: feedbackItems, reservations: bookings, from, to });
+        const snapshot = buildSnapshotDays({ leads, feedback: feedbackItems, reservations: bookings, loyalty: loyaltyRows, from, to });
         return json(response, 200, {
           system: 'walk-in-leads',
           contract: CONTRACT_VERSION,

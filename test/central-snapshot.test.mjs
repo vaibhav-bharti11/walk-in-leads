@@ -144,3 +144,65 @@ test('this app outlet names are mapped to the six the contract allows', async ()
   assert.equal(contractOutlet('Embassy — Connaught Place'), 'Embassy Restaurant');
   assert.equal(contractOutlet('Somewhere Else'), 'Somewhere Else');
 });
+
+test('buildSnapshotDays carries loyalty counts, never a guest identity', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [
+      { name: 'Guest One', mobile: '9000000001', outlet: 'Kampai', pax: 2, visit_date: '2026-11-18' },
+      { name: '', mobile: '9000000002', outlet: 'Kampai', pax: 1, visit_date: '2026-11-18' },
+    ],
+    feedback: [],
+    reservations: [],
+    loyalty: {
+      guests: [
+        { id: 'g1', outlet: 'Kampai', created_at: '2026-11-10T12:00:00+05:30' },
+        { id: 'g2', outlet: 'Kampai', created_at: '2026-11-18T12:00:00+05:30' },
+        { id: 'g3', outlet: 'Embassy — Elan Epic', created_at: '2026-11-19T12:00:00+05:30' },
+      ],
+      events: [
+        { guest_id: 'g1', outlet: 'Kampai', kind: 'visit', points: 40, created_at: '2026-11-12T20:00:00+05:30' },
+        { guest_id: 'g1', outlet: 'Kampai', kind: 'visit', points: 60, created_at: '2026-11-18T20:00:00+05:30' },
+        { guest_id: 'g1', outlet: 'Kampai', kind: 'redeem', points: -100, created_at: '2026-11-18T21:00:00+05:30' },
+      ],
+    },
+    from: '2026-11-18',
+    to: '2026-11-20',
+  });
+
+  const day = snapshot.days.find((d) => d.date === '2026-11-18' && d.outlet === 'Kampai');
+  assert.equal(day.metrics.customers_named, 1);
+  assert.equal(day.metrics.loyalty_members_new, 1);
+  // Running total counts the guest enrolled on 10 Nov as well as the one enrolled that day.
+  assert.equal(day.metrics.loyalty_members_total, 2);
+  assert.equal(day.metrics.loyalty_points_issued, 60);
+  assert.equal(day.metrics.loyalty_points_redeemed, 100);
+  assert.equal(day.metrics.loyalty_redemptions, 1);
+  assert.equal(day.metrics.loyalty_repeat_visits, 1);
+
+  const elan = snapshot.days.find((d) => d.outlet === 'Embassy Elan');
+  assert.equal(elan.metrics.loyalty_members_new, 1);
+  assert.equal(elan.metrics.loyalty_members_total, 1);
+
+  // A day with no ledger activity stays null, not zero.
+  const quiet = snapshot.days.find((d) => d.date === '2026-11-19' && d.outlet === 'Kampai');
+  assert.equal(quiet, undefined);
+  assert.equal(day.metrics.attendance_pct, null);
+  assert.doesNotMatch(JSON.stringify(snapshot), /Guest One|9000000001|9000000002/);
+});
+
+test('the snapshot totals carry a running distinct number count per outlet', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [
+      { mobile: '9000000011', outlet: 'Basque', pax: 1, visit_date: '2026-10-01' },
+      { mobile: '9000000012', outlet: 'Basque', pax: 1, visit_date: '2026-11-18' },
+      { mobile: '9000000012', outlet: 'Basque', pax: 1, visit_date: '2026-11-19' },
+    ],
+    feedback: [],
+    reservations: [],
+    from: '2026-11-18',
+    to: '2026-11-19',
+  });
+  const total = snapshot.totals.find((t) => t.outlet === 'Basque');
+  assert.equal(total.metrics.customer_numbers_collected, 1);
+  assert.equal(total.metrics.customer_numbers_collected_running, 2);
+});

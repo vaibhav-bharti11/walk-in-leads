@@ -8,7 +8,9 @@ export const METRIC_KEYS = Object.freeze([
   // the seven numbers the owner asked for
   'attendance_pct', 'staff_present', 'walkins', 'reservations', 'sales', 'rating', 'service_report_completion',
   // extras the dashboard already displays
-  'walkin_guests', 'repeat_guests', 'feedback_responses', 'avg_food', 'avg_service', 'customer_numbers_collected',
+  'walkin_guests', 'repeat_guests', 'feedback_responses', 'avg_food', 'avg_service', 'customer_numbers_collected', 'customers_named',
+  'loyalty_members_total', 'loyalty_members_new', 'loyalty_points_issued', 'loyalty_points_redeemed',
+  'loyalty_redemptions', 'loyalty_repeat_visits',
   'staff_total', 'staff_absent', 'staff_late', 'staff_half_day',
   'reports_scheduled', 'reports_submitted', 'reports_missed', 'reports_awaiting',
 ]);
@@ -48,7 +50,7 @@ const istDayOf = (value) => {
  * @param {Array} input.feedback    completed feedback: { outlet, rating, created_at }
  * @param {Array} input.reservations bookings: { outlet, date, status }
  */
-export function buildSnapshotDays({ leads = [], feedback = [], reservations = [], from, to }) {
+export function buildSnapshotDays({ leads = [], feedback = [], reservations = [], loyalty = { guests: [], events: [] }, from, to }) {
   const firstVisit = new Map();
   for (const lead of leads) {
     const date = lead.visit_date || istDayOf(lead.created_at);
@@ -74,6 +76,8 @@ export function buildSnapshotDays({ leads = [], feedback = [], reservations = []
     const seen = firstVisit.get(lead.mobile);
     // A day with leads knows its repeat count, so it is a number, not null.
     entry.repeat_guests = (entry.repeat_guests ?? 0) + (seen && seen < date ? 1 : 0);
+    // How many guests gave a name that day. The name itself never leaves the app.
+    if (String(lead.name || '').trim()) entry.customers_named = (entry.customers_named ?? 0) + 1;
   }
 
   for (const booking of reservations) {
@@ -130,6 +134,52 @@ export function buildSnapshotDays({ leads = [], feedback = [], reservations = []
     day(date, outlet).metrics.customer_numbers_collected = set.size;
   }
 
+  // Loyalty, counts only. Members enrolled per day and running, and what the points ledger did.
+  const loyaltyGuests = Array.isArray(loyalty?.guests) ? loyalty.guests : [];
+  const loyaltyEvents = Array.isArray(loyalty?.events) ? loyalty.events : [];
+  const guestOutlet = new Map();
+  const guestCreated = new Map();
+  const enrolledByOutlet = new Map();
+  for (const guest of loyaltyGuests) {
+    const date = istDayOf(guest.created_at);
+    const outlet = contractOutlet(guest.outlet);
+    guestOutlet.set(guest.id, outlet);
+    guestCreated.set(guest.id, date);
+    if (!date || !outlet) continue;
+    if (!enrolledByOutlet.has(outlet)) enrolledByOutlet.set(outlet, []);
+    enrolledByOutlet.get(outlet).push(date);
+    if (date >= from && date <= to) {
+      day(date, outlet).metrics.loyalty_members_new = (day(date, outlet).metrics.loyalty_members_new ?? 0) + 1;
+    }
+  }
+  const firstVisitDay = new Map();
+  for (const event of loyaltyEvents) {
+    if (event.kind !== 'visit') continue;
+    const date = istDayOf(event.created_at);
+    if (!date) continue;
+    const current = firstVisitDay.get(event.guest_id);
+    if (!current || date < current) firstVisitDay.set(event.guest_id, date);
+  }
+  for (const event of loyaltyEvents) {
+    const date = istDayOf(event.created_at);
+    const outlet = contractOutlet(event.outlet) || guestOutlet.get(event.guest_id);
+    if (!date || date < from || date > to || !outlet) continue;
+    const metrics = day(date, outlet).metrics;
+    if (event.kind === 'visit') {
+      metrics.loyalty_points_issued = (metrics.loyalty_points_issued ?? 0) + Math.max(0, Number(event.points) || 0);
+      const first = firstVisitDay.get(event.guest_id);
+      if (first && first < date) metrics.loyalty_repeat_visits = (metrics.loyalty_repeat_visits ?? 0) + 1;
+    } else if (event.kind === 'redeem') {
+      metrics.loyalty_redemptions = (metrics.loyalty_redemptions ?? 0) + 1;
+      metrics.loyalty_points_redeemed = (metrics.loyalty_points_redeemed ?? 0) + Math.abs(Number(event.points) || 0);
+    }
+  }
+  // Running member total per outlet: everyone enrolled on or before that day.
+  for (const entry of days.values()) {
+    const enrolled = enrolledByOutlet.get(entry.outlet);
+    if (enrolled) entry.metrics.loyalty_members_total = enrolled.filter((date) => date <= entry.date).length;
+  }
+
   const sorted = [...days.values()]
     .sort((a, b) => a.date.localeCompare(b.date) || a.outlet.localeCompare(b.outlet));
 
@@ -143,8 +193,24 @@ export function buildSnapshotDays({ leads = [], feedback = [], reservations = []
     if (!perOutlet.has(outlet)) perOutlet.set(outlet, new Set());
     perOutlet.get(outlet).add(String(lead.mobile));
   }
+  // Running distinct numbers per outlet: everyone captured on or before the end of the window.
+  const runningByOutlet = new Map();
+  for (const lead of leads) {
+    const date = lead.visit_date || istDayOf(lead.created_at);
+    const outlet = contractOutlet(lead.outlet);
+    if (!date || date > to || !outlet || !lead.mobile) continue;
+    if (!runningByOutlet.has(outlet)) runningByOutlet.set(outlet, new Set());
+    runningByOutlet.get(outlet).add(String(lead.mobile));
+  }
   const totals = [...perOutlet.entries()]
-    .map(([outlet, set]) => ({ outlet, metrics: { ...emptyMetrics(), customer_numbers_collected: set.size } }))
+    .map(([outlet, set]) => ({
+      outlet,
+      metrics: {
+        ...emptyMetrics(),
+        customer_numbers_collected: set.size,
+        customer_numbers_collected_running: (runningByOutlet.get(outlet) || new Set()).size,
+      },
+    }))
     .sort((a, b) => a.outlet.localeCompare(b.outlet));
 
   return { days: sorted, totals };

@@ -420,7 +420,18 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     }));
   }
 
+  // Counts only, for the central snapshot: no name, no mobile, no birthday leaves the app.
+  async function summaryRows() {
+    const guests = await q('SELECT id, outlet, created_at FROM loyalty_guests');
+    const events = await q('SELECT guest_id, outlet, kind, points, created_at FROM loyalty_events');
+    return {
+      guests: guests.map((g) => ({ id: g.id, outlet: g.outlet, created_at: g.created_at })),
+      events: events.map((e) => ({ guest_id: e.guest_id, outlet: e.outlet, kind: e.kind, points: Number(e.points) || 0, created_at: e.created_at })),
+    };
+  }
+
   return {
+    summaryRows,
     settingsFor,
     saveSettings,
     settingsOverview,
