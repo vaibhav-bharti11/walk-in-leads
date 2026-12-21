@@ -10,6 +10,8 @@ import { syncLeadToGoogleSheets } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
 import { createFeedbackStore, guestOutcome } from './feedback.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
+import { CONTRACT_VERSION, buildSnapshotDays } from './central.mjs';
+import { createNotifier } from './central-notify.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const BODY_LIMIT = 16 * 1024;
@@ -159,6 +161,72 @@ function csvFor(leads) {
   return `\uFEFF${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n')}\r\n`;
 }
 
+
+const SOURCE_KEYS = { 'walk-in': 'walkin', district: 'district', eazydiner: 'eazydiner', dineout: 'dineout' };
+const round1 = (n) => Math.round(n * 10) / 10;
+const istDayOf = (value) => {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+    : '';
+};
+
+/**
+ * Aggregate-only range summary for the owner dashboard: one row per venue per day with guest
+ * counts, the booking-source split, how many guests had visited before, and the feedback averages.
+ * Names, phone numbers and notes never leave this function.
+ */
+export function dailyAggregate(leads, feedbackItems, from, to) {
+  const firstVisit = new Map();
+  for (const lead of leads) {
+    const date = lead.visit_date || istDayOf(lead.created_at);
+    if (!date) continue;
+    const current = firstVisit.get(lead.mobile);
+    if (!current || date < current) firstVisit.set(lead.mobile, date);
+  }
+  const rows = new Map();
+  const row = (date, venue) => {
+    const key = `${date}|${venue}`;
+    const found = rows.get(key);
+    if (found) return found;
+    const fresh = { date, venue, entries: 0, guests: 0, repeat_guests: 0, src: { walkin: 0, district: 0, eazydiner: 0, dineout: 0, other: 0 } };
+    rows.set(key, fresh);
+    return fresh;
+  };
+  for (const lead of leads) {
+    const date = lead.visit_date || istDayOf(lead.created_at);
+    if (!date || date < from || date > to || !lead.outlet) continue;
+    const target = row(date, lead.outlet);
+    target.entries += 1;
+    target.guests += Number(lead.pax) || 1;
+    const seen = firstVisit.get(lead.mobile);
+    if (seen && seen < date) target.repeat_guests += 1;
+    const source = String(lead.lead_source || '').trim().toLowerCase();
+    target.src[SOURCE_KEYS[source] || 'other'] += 1;
+  }
+  for (const item of feedbackItems) {
+    const date = istDayOf(item.created_at);
+    if (!date || date < from || date > to || !item.outlet) continue;
+    const target = row(date, item.outlet);
+    target.feedback_responses = (target.feedback_responses || 0) + 1;
+    target.rating_sum = (target.rating_sum || 0) + (Number(item.rating) || 0);
+    if (Number(item.food_rating)) { target.food_sum = (target.food_sum || 0) + Number(item.food_rating); target.food_n = (target.food_n || 0) + 1; }
+    if (Number(item.service_rating)) { target.service_sum = (target.service_sum || 0) + Number(item.service_rating); target.service_n = (target.service_n || 0) + 1; }
+  }
+  return [...rows.values()]
+    .map(({ rating_sum, food_sum, food_n, service_sum, service_n, ...entry }) => ({
+      ...entry,
+      ...(entry.feedback_responses
+        ? {
+          avg_rating: round1(rating_sum / entry.feedback_responses),
+          ...(food_n ? { avg_food: round1(food_sum / food_n) } : {}),
+          ...(service_n ? { avg_service: round1(service_sum / service_n) } : {}),
+        }
+        : {}),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.venue.localeCompare(b.venue));
+}
+
 export function createApp({
   databasePath,
   leadStore,
@@ -184,6 +252,19 @@ export function createApp({
   const reservations = databasePath || process.env.DATABASE_URL ? createReservationStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
   const feedback = databasePath || process.env.DATABASE_URL ? createFeedbackStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
   const sessions = createSessionTools(sessionSecret);
+  const notifier = createNotifier();
+  // Recompute the windows this write touched and tell the collector. Never awaited by the request.
+  const pushSnapshot = (date) => {
+    if (!notifier.enabled) return;
+    Promise.resolve()
+      .then(async () => notifier.notify({
+        leads: await store.list({}),
+        feedback: feedback ? await feedback.list(OUTLETS) : [],
+        reservations: reservations ? await reservations.list() : [],
+        date,
+      }))
+      .catch(() => {});
+  };
   const passwordSalt = sessionSecret.slice(0, 32);
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${secureCookies ? '; Secure' : ''}`;
   // ponytail: per-process limiting fits one Node instance; use a proxy/shared store when horizontally scaled.
@@ -237,6 +318,37 @@ export function createApp({
           generatedAt: new Date().toISOString(),
         });
       }
+      // The central snapshot contract, v1: counts and averages per outlet per day for the owner
+      // dashboard. Per-app bearer token; the dashboard's collector is the only caller.
+      if (url.pathname === '/central/snapshot' && request.method === 'GET') {
+        const centralToken = process.env.CENTRAL_SNAPSHOT_TOKEN;
+        if (!centralToken) return json(response, 503, { error: 'Central snapshot is not configured.' });
+        const authorization = String(request.headers.authorization || '');
+        const candidate = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+        if (!candidate || !safeTokenEqual(candidate, centralToken)) {
+          return json(response, 401, { error: 'Central snapshot authorization required.' });
+        }
+        const from = url.searchParams.get('from') || '';
+        const to = url.searchParams.get('to') || '';
+        if (!validDate(from) || !validDate(to) || to < from) return json(response, 400, { error: 'Choose a valid date range.' });
+        if ((Date.parse(to) - Date.parse(from)) / 864e5 + 1 > 400) return json(response, 400, { error: 'Choose a range of 400 days or fewer.' });
+        const [leads, feedbackItems, bookings] = await Promise.all([
+          store.list({}),
+          feedback ? feedback.list(OUTLETS) : [],
+          reservations ? reservations.list() : [],
+        ]);
+        const snapshot = buildSnapshotDays({ leads, feedback: feedbackItems, reservations: bookings, from, to });
+        return json(response, 200, {
+          system: 'walk-in-leads',
+          contract: CONTRACT_VERSION,
+          from,
+          to,
+          generated_at: new Date().toISOString(),
+          days: snapshot.days,
+          // Exact distinct numbers for this window, which daily rows cannot add up to.
+          totals: snapshot.totals,
+        });
+      }
       if (url.pathname === '/api/feedback-config' && request.method === 'GET') {
         const venue = url.searchParams.get('venue') || '';
         if (!Object.hasOwn(VENUES, venue)) return json(response, 404, { error: 'Restaurant not found.' });
@@ -246,6 +358,7 @@ export function createApp({
         if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
         const input = await readJson(request);
         const record = await feedback.submitForm(input, input.source);
+        pushSnapshot(new Date().toISOString().slice(0, 10));
         return json(response, 201, { ok: true, ...guestOutcome(record, feedbackEnv) });
       }
       if (url.pathname === '/api/whatsapp/webhook') {
@@ -279,7 +392,9 @@ export function createApp({
       if (url.pathname === '/api/reservation-venues' && request.method === 'GET') return json(response,200,{ venues: VENUES });
       if (url.pathname === '/api/reservations' && request.method === 'POST') {
         if (!reservations) return json(response,503,{error:'Reservations unavailable.'});
-        return json(response,201,{reservation:await reservations.create(await readJson(request))});
+        const created = await reservations.create(await readJson(request));
+        pushSnapshot(created.date || new Date().toISOString().slice(0, 10));
+        return json(response,201,{reservation:created});
       }
       if (url.pathname === '/api/reservation-status' && request.method === 'POST') {
         const input = await readJson(request);
@@ -340,6 +455,7 @@ export function createApp({
         }).catch((err) => {
           console.error('Google Sheets sync failed:', err.message);
         });
+        pushSnapshot(lead.visit_date || new Date().toISOString().slice(0, 10));
         return json(response, 201, { lead });
       }
 
