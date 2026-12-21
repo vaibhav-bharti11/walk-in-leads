@@ -89,6 +89,14 @@ the same object, null from every app that does not own them, so no existing tile
 | `repeat_guests` | guests who had visited before | walk-in-leads |
 | `feedback_responses` | guest ratings collected that day | walk-in-leads |
 | `customer_numbers_collected` | distinct phone numbers captured that day | walk-in-leads |
+| `customers_named` | guests who gave a name that day (the name itself never leaves the app) | walk-in-leads |
+| `avg_food`, `avg_service` | mean of the two feedback questions, null when nobody answered them | walk-in-leads |
+| `loyalty_members_new` | guests enrolled that day | walk-in-leads |
+| `loyalty_members_total` | running count enrolled on or before that day, per outlet | walk-in-leads |
+| `loyalty_points_issued` | points awarded by logged visits that day | walk-in-leads |
+| `loyalty_points_redeemed` | points spent that day | walk-in-leads |
+| `loyalty_redemptions` | redemptions that day | walk-in-leads |
+| `loyalty_repeat_visits` | visits by a guest who had an earlier visit | walk-in-leads |
 | `staff_total` | people expected that day | geo-attendance |
 | `staff_absent`, `staff_late`, `staff_half_day` | counts | geo-attendance |
 | `reports_scheduled`, `reports_submitted`, `reports_missed`, `reports_awaiting` | counts | manager dashboard |
@@ -101,9 +109,16 @@ window that was asked for:
 
 ```json
 "totals": [
-  { "outlet": "Kampai", "metrics": { "...": null, "customer_numbers_collected": 412 } }
+  { "outlet": "Kampai", "metrics": { "...": null, "customer_numbers_collected": 412, "customer_numbers_collected_running": 903 } }
 ]
 ```
+
+`customer_numbers_collected_running` is the distinct count from the first record through the end of
+the window, so a running figure never depends on adding daily rows.
+
+A day where the source answered with nothing stays `null`, not `0`. Zero is only used when the source
+says the event happened zero times: an empty loyalty ledger reports `0` points, while a day with no
+ledger at all reports `null`.
 
 `totals` is optional; an app that has no range figure omits it. The dashboard uses it for
 "numbers collected in the range" and falls back to nothing rather than to a sum of daily counts.
