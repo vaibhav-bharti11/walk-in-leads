@@ -146,6 +146,14 @@ def merge(tab_values, feed, window_from, captured_at, full=False):
     before = len(body)
     replaced = sum(1 for key in fresh if key in body)
     added = sum(1 for key in fresh if key not in body)
+    # A row whose figures did not move keeps the stamp it already had, so a run with nothing new
+    # writes a byte-identical body. captured_at_ist then means "when this row last changed".
+    unchanged = 0
+    for key, row in fresh.items():
+        previous = body.get(key)
+        if previous and [str(value) for value in previous[2:14]] == [str(value) for value in row[2:14]]:
+            row[-1] = previous[-1]
+            unchanged += 1
     body.update(fresh)
     ordered = [HEADER] + [body[key] for key in sorted(body, key=lambda k: (k[0], OUTLET_ORDER.get(k[1], 9), k[1]))]
     return ordered, {
@@ -155,6 +163,7 @@ def merge(tab_values, feed, window_from, captured_at, full=False):
         'rows_replaced': replaced,
         'rows_added': added,
         'rows_kept_outside_window': len(body) - len(fresh),
+        'rows_unchanged': unchanged,
         'window_from': window_from,
         'captured_at': captured_at,
         'mode': 'full' if full else 'rolling',
@@ -210,6 +219,13 @@ def self_test():
     assert len(full_body) - 1 == 3, full_body
     assert full_summary['rows_kept_outside_window'] == 0
     assert ('2026-11-01', 'Basque') not in {(row[0], row[1]) for row in full_body[1:]}
+    # A row whose figures did not move keeps its stamp, so re-running with nothing new is a no-op.
+    stamped = merge(tab, feed, '2026-12-01', '2026-12-24 07:00 Asia/Kolkata')
+    again = merge(stamped[0], feed, '2026-12-01', '2026-12-24 08:00 Asia/Kolkata')
+    assert json.dumps(again[0]) == json.dumps(stamped[0]), 'a quiet run must not rewrite the body'
+    assert again[1]['rows_unchanged'] == again[1]['rows_written_from_feed']
+    moved = merge(stamped[0], feed, '2026-11-29', '2026-12-24 09:00 Asia/Kolkata')
+    assert moved[1]['rows_unchanged'] < moved[1]['rows_written_from_feed'], moved[1]
     # Contract 1 has no source split: the run proceeds and the source columns are blank, not zero.
     v1 = {
         'system': 'walk-in-leads', 'contract': 1,
