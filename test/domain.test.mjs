@@ -28,7 +28,7 @@ test('normalizes a valid Indian walk-in lead', () => {
     }),
     { name: 'Rohan Mehta', mobile: '9876543210', outlet: 'Kampai', pax: 4, visit_date: '2026-10-01', table_number: 'T-4', lead_source: 'District' },
   );
-  assert.deepEqual(LEAD_SOURCES, ['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Custom']);
+  assert.deepEqual(LEAD_SOURCES, ['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Swiggy', 'Zomato', 'Phone', 'Custom']);
 });
 
 test('normalizes a custom booking source', () => {

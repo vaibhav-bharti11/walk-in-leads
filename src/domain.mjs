@@ -11,7 +11,7 @@ export const OUTLETS = Object.freeze([
   'Embassy — Vasant Kunj',
 ]);
 
-export const LEAD_SOURCES = Object.freeze(['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Custom']);
+export const LEAD_SOURCES = Object.freeze(['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Swiggy', 'Zomato', 'Phone', 'Custom']);
 
 class LeadValidationError extends Error {
   constructor(field, message) {

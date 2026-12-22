@@ -186,7 +186,7 @@ function validate({ showErrors = false } = {}) {
   const paxValid = Number.isInteger(pax) && pax >= 1 && pax <= 50;
   const visitDateValid = /^\d{4}-\d{2}-\d{2}$/.test(visitDateInput.value);
   const tableNumberValid = tableNumberInput.value.trim().length >= 1 && tableNumberInput.value.trim().length <= 20;
-  const sourceValid = ['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Custom'].includes(leadSourceSelect.value);
+  const sourceValid = ['Walk-in', 'District', 'EazyDiner', 'Dineout', 'Swiggy', 'Zomato', 'Phone', 'Custom'].includes(leadSourceSelect.value);
   const customSourceValid = leadSourceSelect.value !== 'Custom'
     || (customSourceInput.value.trim().length >= 2 && customSourceInput.value.trim().length <= 50);
   if (showErrors) {

@@ -69,13 +69,19 @@ export function validateSettings(input, base = loyaltyRules()) {
   return settings;
 }
 
-export function validateGuest(input) {
+/**
+ * A guest joining the loyalty programme gives a name, a number and a birth date: the owner counts a
+ * member only when all three are held, so the programme's own form cannot save without one. The
+ * feedback form is a different door and keeps its own rules.
+ */
+export function validateGuest(input, { requireBirthday = false } = {}) {
   const name = String(input.name || '').trim();
   if (!name) fail('Please enter the guest name.');
   if (name.length > 80) fail('Name must be under 80 characters.');
   const mobile = normalizeMobile(input.mobile);
   if (!mobile) fail('Enter a valid 10-digit mobile number.');
   const birthday = String(input.birthday || '').trim();
+  if (requireBirthday && !birthday) fail('Enter the guest birthday to enrol them in the loyalty programme.');
   if (birthday) {
     const parsed = /^\d{4}-\d{2}-\d{2}$/.test(birthday) ? new Date(`${birthday}T00:00:00Z`) : null;
     if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== birthday) fail('Enter a valid birthday.');

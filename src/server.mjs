@@ -9,7 +9,7 @@ import { OUTLETS, createLeadStore, createPostgresLeadStore, escapeCsvCell, custo
 import { appendToGoogleSheet, ensureSheetTab, FEEDBACK_OPTIN_HEADERS, feedbackOptInToSheetRow, LOYALTY_SHEET_DEFAULT_NAME, shouldWriteFeedbackHeaders, syncLeadToGoogleSheets, syncLoyaltyRows } from './sheets.mjs';
 import { createReservationStore, VENUES } from './reservations.mjs';
 import { createFeedbackStore, guestOutcome, normalizeMobile, validateIncentive, visitedQuestion } from './feedback.mjs';
-import { createLoyaltyStore } from './loyalty.mjs';
+import { createLoyaltyStore, validateGuest } from './loyalty.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
 import { CONTRACT_VERSION, buildSnapshotDays } from './central.mjs';
 import { createNotifier } from './central-notify.mjs';
@@ -651,7 +651,9 @@ export function createApp({
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/guest') {
           const input = await readJson(request);
           const outlet = pickOutlet(input.outlet);
-          const guest = await loyalty.upsertGuest({ ...input, outlet: outlet || allowed[0], source: 'staff' });
+          // The loyalty form is the one door where a birth date is mandatory.
+          const guestInput = validateGuest({ ...input, outlet: outlet || allowed[0] }, { requireBirthday: true });
+          const guest = await loyalty.upsertGuest({ ...guestInput, source: 'staff' });
           queueLoyaltySheet(guest.mobile);
           return json(response, 201, await loyalty.guestDetail(guest.mobile));
         }

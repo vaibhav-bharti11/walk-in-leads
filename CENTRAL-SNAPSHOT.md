@@ -200,9 +200,11 @@ Nine buckets, one metric key each. They always add up to that row's `walkins`.
 | `source_other` | any other custom label, such as a staff member's name |
 | `source_unknown` | no source recorded at all: check-ins captured before the app asked for one |
 
-Swiggy, Zomato and phone bookings are not options on the app's check-in form, so staff type them
-into its custom box; the split recognises them by name rather than folding them into `other`. Blank
-is `unknown`, never `other`: an unlabelled historical row is a gap in the record, not a channel.
+Swiggy, Zomato and Phone are now options on the app's check-in form, alongside Walk-in, District,
+EazyDiner and Dineout. Check-ins captured before they were options carry the label staff typed into
+the custom box, and the split still recognises those by name (`SWIGGY`, `ZOMATO/ED`, `Phone booking`)
+rather than folding them into `other`. Blank is `unknown`, never `other`: an unlabelled historical
+row is a gap in the record, not a channel. No existing record was re-labelled.
 
 ## Loyalty members under the owner's rule
 

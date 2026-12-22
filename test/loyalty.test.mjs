@@ -128,8 +128,8 @@ test('outlet logins only see and touch their own guests', async () => {
   const t = await start();
   try {
     const admin = await signIn(t.base, 'avantika', 'a');
-    await post(`${t.base}/api/admin/loyalty/guest`, { name: 'Ravi Shah', mobile: '9800011122', outlet: 'Basque' }, { cookie: admin });
-    await post(`${t.base}/api/admin/loyalty/guest`, { name: 'Nikhil Verma', mobile: '9800033344', outlet: 'Kampai' }, { cookie: admin });
+    await post(`${t.base}/api/admin/loyalty/guest`, { name: 'Ravi Shah', mobile: '9800011122', outlet: 'Basque', birthday: '1991-02-03' }, { cookie: admin });
+    await post(`${t.base}/api/admin/loyalty/guest`, { name: 'Nikhil Verma', mobile: '9800033344', outlet: 'Kampai', birthday: '1988-11-20' }, { cookie: admin });
 
     const kampai = await signIn(t.base, 'kampai', 'k');
     const desk = await (await get(`${t.base}/api/admin/loyalty`, { cookie: kampai })).json();
@@ -240,5 +240,24 @@ test('loyalty lives inside the CRM behind the one sign-in', async () => {
     assert.equal((await fetch(`${t.base}/loyalty.css`)).status, 200);
     assert.equal((await fetch(`${t.base}/loyalty.js`)).status, 404);
     assert.equal((await fetch(`${t.base}/loyalty.html`)).status, 404);
+  } finally { await t.close(); }
+});
+
+test('the loyalty form cannot enrol a guest without a birth date', async () => {
+  const t = await start();
+  try {
+    const cookie = await signIn(t.base, 'avantika', 'a');
+    const refused = await post(`${t.base}/api/admin/loyalty/guest`, { name: 'No Birthday', mobile: '9800055566', outlet: 'Kampai' }, { cookie });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /birthday/i);
+    assert.equal((await get(`${t.base}/api/admin/loyalty`, { cookie })).status, 200);
+    const desk = await (await get(`${t.base}/api/admin/loyalty`, { cookie })).json();
+    assert.deepEqual(desk.guests.map((guest) => guest.name), []);
+    // The same guest saves once the form carries a birth date, and lands in the roster the owner counts.
+    const saved = await post(`${t.base}/api/admin/loyalty/guest`, { name: 'No Birthday', mobile: '9800055566', outlet: 'Kampai', birthday: '1990-04-02' }, { cookie });
+    assert.equal(saved.status, 201);
+    const after = await (await get(`${t.base}/api/admin/loyalty`, { cookie })).json();
+    assert.deepEqual(after.guests.map((guest) => guest.name), ['No Birthday']);
+    assert.equal(after.guests[0].birthday, '1990-04-02');
   } finally { await t.close(); }
 });
