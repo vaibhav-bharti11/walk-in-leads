@@ -305,6 +305,11 @@ export function buildSnapshotDays({ leads = [], feedback = [], reservations = []
   for (const entry of days.values()) {
     if (enrolledByOutlet.has(entry.outlet)) entry.metrics.loyalty_members_total = runningCount(enrolledByOutlet, entry.outlet, entry.date);
     entry.metrics.loyalty_members_complete = runningCount(completeByOutlet, entry.outlet, entry.date);
+    // On a day the app has check-ins for, it enumerated every one of them, so a source bucket with
+    // no check-ins is a zero it counted, not a figure it does not report: the split sums to walkins.
+    if (entry.metrics.walkins !== null) {
+      for (const key of Object.values(SOURCE_METRICS)) entry.metrics[key] = entry.metrics[key] ?? 0;
+    }
   }
 
   // Running distinct numbers per outlet: everyone captured on or before the end of the window. This

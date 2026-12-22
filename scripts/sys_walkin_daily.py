@@ -64,7 +64,11 @@ OUTLET_ORDER = {'Kampai': 0, 'Basque': 1, 'Embassy Restaurant': 2}
 
 
 def number(value):
-    """A count that came back null stays blank: unknown is not zero."""
+    """A count that came back null, or that this feed does not carry, stays blank.
+
+    Blank says "not reported"; zero says "counted, and there were none". The tab must never
+    turn the first into the second.
+    """
     if value is None:
         return ''
     try:
@@ -73,12 +77,15 @@ def number(value):
         return ''
 
 
-def feed_rows(feed, window_from, captured_at):
+def feed_rows(feed, window_from, captured_at, split_reported=True):
     """One row per business date per workbook outlet, rolled up and windowed."""
     if feed.get('system') != 'walk-in-leads':
         raise SystemExit(f"feed is for {feed.get('system')!r}, not walk-in-leads")
-    if int(feed.get('contract') or 0) < 2:
-        raise SystemExit('feed is contract 1: it has no source split and no complete-member count')
+    # Contract 1 carries the walk-in counts but no source split. That is a feed that does not
+    # report those columns, not a feed that counted zero of them: the columns are written blank.
+    contract = int(feed.get('contract') or 0)
+    if contract < 1:
+        raise SystemExit(f"feed carries contract {contract!r}: no counts to write")
     rows = {}
     for day in feed.get('days') or []:
         date = day.get('date') or ''
@@ -92,11 +99,19 @@ def feed_rows(feed, window_from, captured_at):
         # walk-in tab, so a day with no check-ins gets no row rather than a row of zeros.
         if metrics.get('walkins') is None:
             continue
-        row = rows.setdefault((date, outlet), {column: 0 for column in METRIC_COLUMN})
+        row = rows.setdefault((date, outlet), {column: [] for column in METRIC_COLUMN})
         for column, metric in METRIC_COLUMN.items():
-            row[column] += number(metrics.get(metric)) or 0
+            if column.startswith('src_') and not split_reported:
+                # The feed does not report this column at all: blank, never zero.
+                continue
+            value = number(metrics.get(metric))
+            if value != '':
+                row[column].append(value)
+            elif column.startswith('src_'):
+                # A feed that carries the split enumerated the day, so a missing bucket is a zero.
+                row[column].append(0)
     return {
-        key: [key[0], key[1]] + [row[column] for column in METRIC_COLUMN] + [captured_at]
+        key: [key[0], key[1]] + [sum(row[column]) if row[column] else '' for column in METRIC_COLUMN] + [captured_at]
         for key, row in rows.items()
     }
 
@@ -117,8 +132,16 @@ def existing_rows(tab_values):
     return body
 
 
+def source_split_reported(feed):
+    """Does this feed carry a source split at all? Contract 1 does not."""
+    for day in feed.get('days') or []:
+        if any(key.startswith('source_') for key in (day.get('metrics') or {})):
+            return True
+    return False
+
+
 def merge(tab_values, feed, window_from, captured_at, full=False):
-    fresh = feed_rows(feed, window_from, captured_at)
+    fresh = feed_rows(feed, window_from, captured_at, source_split_reported(feed))
     body = {} if full else existing_rows(tab_values)
     before = len(body)
     replaced = sum(1 for key in fresh if key in body)
@@ -135,6 +158,7 @@ def merge(tab_values, feed, window_from, captured_at, full=False):
         'window_from': window_from,
         'captured_at': captured_at,
         'mode': 'full' if full else 'rolling',
+        'source_split': 'reported' if source_split_reported(feed) else 'not reported: source columns left blank',
     }
 
 
@@ -161,6 +185,7 @@ def self_test():
     embassy = rows[('2026-12-01', 'Embassy Restaurant')]
     assert embassy[2:5] == [8, 18, 2], embassy
     # Zomato and an unrecorded source each have their own column, and neither is folded into other.
+    # A bucket the feed did not report on a day it does report the split is a counted zero.
     assert embassy[9] == 0, embassy           # src_other
     assert embassy[11] == 1, embassy          # src_zomato
     assert embassy[13] == 0, embassy          # src_unknown
@@ -185,6 +210,27 @@ def self_test():
     assert len(full_body) - 1 == 3, full_body
     assert full_summary['rows_kept_outside_window'] == 0
     assert ('2026-11-01', 'Basque') not in {(row[0], row[1]) for row in full_body[1:]}
+    # Contract 1 has no source split: the run proceeds and the source columns are blank, not zero.
+    v1 = {
+        'system': 'walk-in-leads', 'contract': 1,
+        'days': [{'date': '2026-12-05', 'outlet': 'Kampai',
+                  'metrics': {'walkins': 4, 'walkin_guests': 11, 'repeat_guests': 0, 'rating': None}}],
+    }
+    v1_body, v1_summary = merge([], v1, '2026-12-05', 'now')
+    v1_row = v1_body[1]
+    assert v1_row[2:5] == [4, 11, 0], v1_row
+    assert all(v1_row[i] == '' for i in range(5, 14)), v1_row
+    assert v1_summary['source_split'].startswith('not reported'), v1_summary
+    # Contract 2 with a bucket the app counted as zero keeps the zero, and a null stays blank.
+    mixed = {
+        'system': 'walk-in-leads', 'contract': 2,
+        'days': [{'date': '2026-12-06', 'outlet': 'Kampai',
+                  'metrics': {'walkins': 2, 'walkin_guests': 5, 'repeat_guests': 0,
+                              'source_walkin': 2, 'source_swiggy': 0, 'source_zomato': None}}],
+    }
+    mixed_body, mixed_summary = merge([], mixed, '2026-12-06', 'now')
+    assert mixed_body[1][5] == 2 and mixed_body[1][10] == 0 and mixed_body[1][11] == 0, mixed_body[1]
+    assert mixed_summary['source_split'] == 'reported', mixed_summary
     # An unmapped outlet stops the run rather than quietly landing in the wrong line.
     try:
         merge([], {'system': 'walk-in-leads', 'contract': 2, 'days': [{'date': '2026-12-01', 'outlet': 'Flavor Palate', 'metrics': {}}]}, '2026-12-01', 'now')
