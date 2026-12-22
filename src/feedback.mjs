@@ -133,8 +133,10 @@ export function createFeedbackStore({ databasePath, connectionString }) {
       const rows = await q('SELECT payload FROM feedback WHERE id=$1', [id]);
       return parse(rows)[0] || null;
     },
-    async list(outlets) {
-      const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' LIMIT 500"));
+    // `limit` exists for the summary paths: the dashboard feed has to average every response in the
+    // window, so it asks for the whole table rather than the admin panel's first 500.
+    async list(outlets, { limit = 500 } = {}) {
+      const rows = parse(await q("SELECT payload FROM feedback WHERE channel<>'whatsapp-seen' AND status='complete' LIMIT $1", [limit]));
       // Newest visit first; the discount opt-in updates the row, so order on the visit date, not updated_at.
       return rows
         .filter((row) => outlets.includes(row.outlet))

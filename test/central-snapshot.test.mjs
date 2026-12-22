@@ -88,7 +88,7 @@ test('central snapshot returns the full metric set and no guest identity', async
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const body = await response.json();
     assert.equal(body.system, 'walk-in-leads');
-    assert.equal(body.contract, 1);
+    assert.equal(body.contract, 2);
     assert.equal(body.from, '2026-11-01');
     assert.equal(body.to, '2026-12-31');
     assert.match(body.generated_at, /^\d{4}-\d{2}-\d{2}T/);
@@ -205,4 +205,143 @@ test('the snapshot totals carry a running distinct number count per outlet', () 
   const total = snapshot.totals.find((t) => t.outlet === 'Basque');
   assert.equal(total.metrics.customer_numbers_collected, 1);
   assert.equal(total.metrics.customer_numbers_collected_running, 2);
+});
+
+test('the booking-source split adds up to that day\'s walk-ins, custom labels included', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [
+      { mobile: '9000000021', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'Walk-in' },
+      { mobile: '9000000022', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'District' },
+      { mobile: '9000000023', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'EazyDiner' },
+      { mobile: '9000000024', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'Dineout' },
+      // Staff type the aggregators the form does not offer into the custom box.
+      { mobile: '9000000025', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'SWIGGY' },
+      { mobile: '9000000026', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'ZOMATO/ED' },
+      { mobile: '9000000027', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'Phone booking' },
+      { mobile: '9000000028', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: 'ROSHNI' },
+      // Rows captured before the app asked for a source at all.
+      { mobile: '9000000029', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20', lead_source: '' },
+    ],
+    from: '2026-12-20',
+    to: '2026-12-20',
+  });
+  const metrics = snapshot.days[0].metrics;
+  assert.equal(metrics.walkins, 9);
+  assert.equal(metrics.source_walkin, 1);
+  assert.equal(metrics.source_district, 1);
+  assert.equal(metrics.source_eazydiner, 1);
+  assert.equal(metrics.source_dineout, 1);
+  assert.equal(metrics.source_swiggy, 1);
+  assert.equal(metrics.source_zomato, 1);
+  assert.equal(metrics.source_calls, 1);
+  assert.equal(metrics.source_other, 1);
+  assert.equal(metrics.source_unknown, 1);
+  const split = ['source_walkin', 'source_eazydiner', 'source_district', 'source_dineout', 'source_swiggy',
+    'source_zomato', 'source_calls', 'source_other', 'source_unknown'].reduce((sum, key) => sum + metrics[key], 0);
+  assert.equal(split, metrics.walkins);
+  const window = snapshot.totals[0].metrics;
+  assert.equal(window.source_walkin, 1);
+  assert.equal(window.source_unknown, 1);
+  assert.equal(window.walkins, 9);
+});
+
+test('a loyalty member counts under the owner\'s rule only with a name, a number and a birth date', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [{ mobile: '9000000031', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20' }],
+    loyalty: {
+      guests: [
+        { id: 'g1', outlet: 'Kampai', created_at: '2026-11-01T12:00:00+05:30', has_birthday: true, has_name: true },
+        { id: 'g2', outlet: 'Kampai', created_at: '2026-11-02T12:00:00+05:30', has_birthday: false, has_name: true },
+        { id: 'g3', outlet: 'Kampai', created_at: '2026-12-19T12:00:00+05:30', has_birthday: true, has_name: false },
+      ],
+      events: [],
+    },
+    from: '2026-12-19',
+    to: '2026-12-21',
+  });
+  const day = snapshot.days.find((d) => d.date === '2026-12-19' && d.outlet === 'Kampai');
+  assert.equal(day.metrics.loyalty_members_total, 3);
+  // Two have a birth date, but only one of those also has a name.
+  assert.equal(day.metrics.loyalty_members_complete, 1);
+  const window = snapshot.totals.find((t) => t.outlet === 'Kampai').metrics;
+  assert.equal(window.loyalty_members_total, 3);
+  assert.equal(window.loyalty_members_complete, 1);
+  // The roster is read even when it holds nobody: a count of zero, not "no data".
+  const empty = buildSnapshotDays({
+    leads: [{ mobile: '9000000032', outlet: 'Basque', pax: 1, visit_date: '2026-12-20' }],
+    loyalty: { guests: [], events: [] },
+    from: '2026-12-20',
+    to: '2026-12-20',
+  });
+  assert.equal(empty.days[0].metrics.loyalty_members_complete, 0);
+  assert.equal(empty.totals[0].metrics.loyalty_members_complete, 0);
+  // A guest record carrying a real birth date is accepted the same way, and the date never leaves.
+  const raw = buildSnapshotDays({
+    leads: [],
+    loyalty: { guests: [{ id: 'g4', outlet: 'Basque', created_at: '2026-12-01T12:00:00+05:30', birthday: '1990-04-02', name: 'Real Guest' }], events: [] },
+    from: '2026-12-01',
+    to: '2026-12-01',
+  });
+  assert.equal(raw.totals.find((t) => t.outlet === 'Basque').metrics.loyalty_members_complete, 1);
+  assert.doesNotMatch(JSON.stringify(raw), /Real Guest|1990-04-02/);
+});
+
+test('the window figures count each guest once and average the ratings they gave', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [
+      { mobile: '9000000041', outlet: 'Basque', pax: 2, visit_date: '2026-12-01' },
+      { mobile: '9000000041', outlet: 'Basque', pax: 2, visit_date: '2026-12-03' },
+      { mobile: '9000000041', outlet: 'Basque', pax: 2, visit_date: '2026-12-05' },
+      { mobile: '9000000042', outlet: 'Basque', pax: 2, visit_date: '2026-12-05' },
+    ],
+    feedback: [
+      { outlet: 'Basque', rating: 5, food_rating: 5, service_rating: 4, created_at: '2026-12-02T20:00:00+05:30' },
+      { outlet: 'Basque', rating: 4, food_rating: 4, service_rating: 4, created_at: '2026-12-06T20:00:00+05:30' },
+    ],
+    from: '2026-12-01',
+    to: '2026-12-06',
+  });
+  const window = snapshot.totals.find((t) => t.outlet === 'Basque').metrics;
+  assert.equal(window.walkins, 4);
+  assert.equal(window.customer_numbers_collected, 2);
+  assert.equal(window.repeat_customers, 1);
+  assert.equal(window.repeat_guests, 2);
+  assert.equal(window.feedback_responses, 2);
+  assert.equal(window.rating, 4.5);
+  assert.equal(window.avg_food, 4.5);
+  assert.equal(window.avg_service, 4);
+});
+
+test('the company line counts a guest once even when they visit two outlets', () => {
+  const snapshot = buildSnapshotDays({
+    leads: [
+      { mobile: '9000000051', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20' },
+      { mobile: '9000000051', outlet: 'Basque', pax: 2, visit_date: '2026-12-21' },
+      { mobile: '9000000052', outlet: 'Kampai', pax: 2, visit_date: '2026-12-20' },
+      { mobile: '9000000052', outlet: 'Kampai', pax: 2, visit_date: '2026-12-21' },
+    ],
+    feedback: [
+      { outlet: 'Kampai', rating: 5, created_at: '2026-12-20T20:00:00+05:30' },
+      { outlet: 'Basque', rating: 4, created_at: '2026-12-21T20:00:00+05:30' },
+    ],
+    loyalty: { guests: [], events: [] },
+    from: '2026-12-20',
+    to: '2026-12-21',
+  });
+  const company = snapshot.group.metrics;
+  assert.equal(snapshot.group.outlet, 'All');
+  assert.equal(company.walkins, 4);
+  assert.equal(company.customer_numbers_collected, 2);
+  // Per outlet the two-outlet guest has one visit each, so only the other guest is a repeat there.
+  const kampai = snapshot.totals.find((t) => t.outlet === 'Kampai').metrics;
+  const basque = snapshot.totals.find((t) => t.outlet === 'Basque').metrics;
+  assert.equal(kampai.repeat_customers, 1);
+  assert.equal(basque.repeat_customers, 0);
+  assert.equal(kampai.repeat_customers + basque.repeat_customers, 1);
+  // Company-wide the same guest is a repeat customer, and the two outlets cannot be added to get it.
+  assert.equal(company.repeat_customers, 2);
+  // Both guests came back: one inside Kampai, one across the two outlets.
+  assert.equal(company.repeat_guests, 2);
+  assert.equal(company.feedback_responses, 2);
+  assert.equal(company.rating, 4.5);
 });

@@ -393,7 +393,9 @@ export function createApp({
         if ((Date.parse(to) - Date.parse(from)) / 864e5 + 1 > 400) return json(response, 400, { error: 'Choose a range of 400 days or fewer.' });
         const [leads, feedbackItems, bookings, loyaltyRows] = await Promise.all([
           store.list({}),
-          feedback ? feedback.list(OUTLETS) : [],
+          // Every completed response, not the admin panel's first page: a range average over an
+          // arbitrary slice of the table would be wrong as soon as the table passes that slice.
+          feedback ? feedback.list(OUTLETS, { limit: 50000 }) : [],
           reservations ? reservations.list() : [],
           // Counts only: members and the points ledger, never a name or a number.
           loyalty ? loyalty.summaryRows() : Promise.resolve({ guests: [], events: [] }),
@@ -408,6 +410,8 @@ export function createApp({
           days: snapshot.days,
           // Exact distinct numbers for this window, which daily rows cannot add up to.
           totals: snapshot.totals,
+          // The company line: a guest who visits two outlets is one customer here and one at each.
+          group: snapshot.group,
         });
       }
       if (url.pathname === '/loyalty' || url.pathname === '/loyalty/') {

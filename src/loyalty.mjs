@@ -422,10 +422,18 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
 
   // Counts only, for the central snapshot: no name, no mobile, no birthday leaves the app.
   async function summaryRows() {
-    const guests = await q('SELECT id, outlet, created_at FROM loyalty_guests');
+    // Presence flags only: the snapshot counts members the owner's rule covers (a name, a number and
+    // a birth date on file) without a name or a birth date ever leaving this module.
+    const guests = await q(`SELECT id, outlet, created_at,
+      CASE WHEN birthday IS NULL OR TRIM(birthday) = '' THEN 0 ELSE 1 END AS has_birthday,
+      CASE WHEN name IS NULL OR TRIM(name) = '' THEN 0 ELSE 1 END AS has_name
+      FROM loyalty_guests`);
     const events = await q('SELECT guest_id, outlet, kind, points, created_at FROM loyalty_events');
     return {
-      guests: guests.map((g) => ({ id: g.id, outlet: g.outlet, created_at: g.created_at })),
+      guests: guests.map((g) => ({
+        id: g.id, outlet: g.outlet, created_at: g.created_at,
+        has_birthday: Number(g.has_birthday) === 1, has_name: Number(g.has_name) === 1,
+      })),
       events: events.map((e) => ({ guest_id: e.guest_id, outlet: e.outlet, kind: e.kind, points: Number(e.points) || 0, created_at: e.created_at })),
     };
   }
