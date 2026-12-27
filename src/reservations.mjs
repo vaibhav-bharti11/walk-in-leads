@@ -66,13 +66,42 @@ export function createReservationStore({ databasePath, connectionString }) {
         return { ...r, token };
       });
     },
-    list: () => transaction(async q => (await q('SELECT payload FROM reservations')).map(r => JSON.parse(r.payload))),
-    byToken: token => transaction(async q => { const rows = await q('SELECT payload FROM reservations WHERE token=$1',[token]); return rows[0] ? JSON.parse(rows[0].payload) : null; }),
+    list: () => transaction(async q => (await q('SELECT payload FROM reservations')).map(r => JSON.parse(r.payload)).filter(r => !r.deleted_at)),
+    listDeleted: () => transaction(async q => (await q('SELECT payload FROM reservations')).map(r => JSON.parse(r.payload)).filter(r => r.deleted_at)),
+    byToken: token => transaction(async q => { const rows = await q('SELECT payload FROM reservations WHERE token=$1',[token]); const r = rows[0] ? JSON.parse(rows[0].payload) : null; return r && !r.deleted_at ? r : null; }),
+    // A removed booking keeps its history and its reference, so the super admin can put it back.
+    remove(id, { actor = '', reason = '' } = {}) {
+      return transaction(async q => {
+        const rows = await q('SELECT * FROM reservations WHERE id=$1',[id]);
+        if (!rows.length) fail('Reservation not found.',404);
+        const r = JSON.parse(rows[0].payload);
+        if (r.deleted_at) return null;
+        r.deleted_at = new Date().toISOString();
+        r.deleted_by = actor;
+        r.delete_reason = String(reason || '').slice(0, 200);
+        await q('UPDATE reservations SET payload=$1 WHERE id=$2',[JSON.stringify(r),id]);
+        return r;
+      });
+    },
+    restore(id, { actor = '' } = {}) {
+      return transaction(async q => {
+        const rows = await q('SELECT * FROM reservations WHERE id=$1',[id]);
+        if (!rows.length) fail('Reservation not found.',404);
+        const r = JSON.parse(rows[0].payload);
+        if (!r.deleted_at) return null;
+        delete r.deleted_at; delete r.deleted_by; delete r.delete_reason;
+        r.restored_at = new Date().toISOString();
+        r.restored_by = actor;
+        await q('UPDATE reservations SET payload=$1 WHERE id=$2',[JSON.stringify(r),id]);
+        return r;
+      });
+    },
     change(id, input, actor, allowed, token) {
       return transaction(async q => {
         const rows = await q('SELECT * FROM reservations WHERE id=$1',[id]);
         if (!rows.length) fail('Reservation not found.',404);
         const r = JSON.parse(rows[0].payload);
+        if (r.deleted_at) fail('This reservation was removed. Restore it first.',409);
         if (token ? rows[0].token !== token : !allowed.includes(r.outlet)) fail('Access denied.',403);
         if (Number(input.version) !== r.version) fail('This reservation changed. Refresh and try again.',409);
         const transitions = { pending: ['confirmed','declined','cancelled','arrived'], confirmed: ['arrived','cancelled','no-show'], arrived: ['seated'], seated: ['completed'] };

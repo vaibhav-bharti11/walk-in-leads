@@ -32,6 +32,11 @@
   let records=[];
   let hiddenPast=0;
   let showPast=false;
+  let canDelete=false;
+  let deletedRecords=[];
+  const removedHost=document.createElement('div');
+  removedHost.className='feedback-deleted'; removedHost.hidden=true;
+  panel.append(removedHost);
 
   function rangeParams() {
     const range = typeof window.ledgerRange === 'function' ? window.ledgerRange() : { from: '', to: '' };
@@ -81,6 +86,7 @@
       const response=await fetch(`/api/admin/reservations${rangeParams()}`); const data=await response.json();
       if(!response.ok) throw new Error(data.error);
       records=data.reservations; hiddenPast=data.hiddenPast||0;
+      canDelete=Boolean(data.canDelete); deletedRecords=data.deleted||[];
       const pending=records.filter(r=>r.status==='pending').length;
       status.textContent=`${pending} pending request${pending===1?'':'s'} · ${ranged()?'chosen dates':'today and ahead'} · updated ${new Date().toLocaleTimeString()}.`;
       renderPastNote(); render();return true;
@@ -172,7 +178,7 @@
     const outlet=document.querySelector('#outlet-filter')?.value;
     const term=search.value.trim().toLowerCase();
     const rows=records.filter(r=>(!outlet||r.outlet===outlet)&&(!date.value||r.date===date.value)&&(!term||[r.name,r.mobile,r.id].some(v=>v.toLowerCase().includes(term)))).sort((a,b)=>`${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
-    if(!rows.length) { list.textContent='No matching reservations. Continue normal walk-in entry if appropriate.'; return; }
+    if(!rows.length) { list.textContent='No matching reservations. Continue normal walk-in entry if appropriate.'; renderRemoved(); return; }
     for(const r of rows) {
       const card=document.createElement('article'); card.className='reservation-card'; card.dataset.status=r.status;
 
@@ -208,6 +214,21 @@
         b.onclick=()=>openEditor(card,editor,r,step);
         groups[step.kind].append(b);
       }
+      if(canDelete) {
+        const b=document.createElement('button'); b.type='button'; b.className='res-action res-action--destructive';
+        const full=document.createElement('span'); full.className='res-action-full'; full.textContent='Remove booking';
+        const short=document.createElement('span'); short.className='res-action-short'; short.textContent='Remove';
+        b.append(full,short);
+        b.onclick=async()=>{
+          if(!window.confirm('Remove this booking? It is kept, with its history, and can be restored.')) return;
+          try {
+            const response=await fetch('/api/admin/reservations/delete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:r.id})});
+            const data=await response.json(); if(!response.ok) throw new Error(data.error);
+            await load();
+          } catch(e) { status.textContent=e.message; }
+        };
+        groups.destructive.append(b);
+      }
       for(const key of ['primary','secondary','destructive']) {
         if(groups[key].childElementCount) actions.append(groups[key]);
       }
@@ -219,6 +240,30 @@
       for(const event of r.history){const p=document.createElement('p');p.textContent=`${event.at} · ${event.actor}: ${event.from} → ${event.to} ${event.reason}`;audit.append(p);}
       card.append(audit);
       list.append(card);
+    }
+    renderRemoved();
+  }
+
+  // Removed bookings are kept for the super admin, with a way back.
+  function renderRemoved() {
+    removedHost.replaceChildren();
+    removedHost.hidden = !canDelete || !deletedRecords.length;
+    if(removedHost.hidden) return;
+    const head=document.createElement('p'); head.className='feedback-deleted-head'; head.textContent=`Removed bookings · ${deletedRecords.length}`; removedHost.append(head);
+    for(const r of deletedRecords) {
+      const row=document.createElement('div'); row.className='feedback-deleted-row';
+      const text=document.createElement('span'); text.className='feedback-deleted-text';
+      const when=r.deleted_at?new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(r.deleted_at)):'';
+      text.textContent=`${r.name} · ${r.date} ${r.time} · ${r.outlet} · ${r.pax} guests · removed ${when}${r.delete_reason?` · ${r.delete_reason}`:''}`;
+      const restore=document.createElement('button'); restore.type='button'; restore.className='feedback-restore'; restore.textContent='Restore';
+      restore.onclick=async()=>{
+        try {
+          const response=await fetch('/api/admin/reservations/restore',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:r.id})});
+          const data=await response.json(); if(!response.ok) throw new Error(data.error);
+          await load();
+        } catch(e) { status.textContent=e.message; }
+      };
+      row.append(text,restore); removedHost.append(row);
     }
   }
 

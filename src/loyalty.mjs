@@ -179,8 +179,20 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     CREATE INDEX IF NOT EXISTS loyalty_offers_mobile_idx ON loyalty_offers (mobile);
   `;
   const ready = pool ? pool.query(schema) : Promise.resolve(sqlite.exec(schema));
-  async function q(sql, args = []) {
+  // A removed guest keeps the record, the points and the history, so the super admin can restore them.
+  const migrated = (async () => {
     await ready;
+    if (pool) {
+      await pool.query('ALTER TABLE loyalty_guests ADD COLUMN IF NOT EXISTS deleted_at TEXT; ALTER TABLE loyalty_guests ADD COLUMN IF NOT EXISTS deleted_by TEXT; ALTER TABLE loyalty_guests ADD COLUMN IF NOT EXISTS delete_reason TEXT;');
+      return;
+    }
+    const columns = new Set(sqlite.prepare('PRAGMA table_info(loyalty_guests)').all().map((column) => column.name));
+    if (!columns.has('deleted_at')) sqlite.exec('ALTER TABLE loyalty_guests ADD COLUMN deleted_at TEXT');
+    if (!columns.has('deleted_by')) sqlite.exec('ALTER TABLE loyalty_guests ADD COLUMN deleted_by TEXT');
+    if (!columns.has('delete_reason')) sqlite.exec('ALTER TABLE loyalty_guests ADD COLUMN delete_reason TEXT');
+  })();
+  async function q(sql, args = []) {
+    await migrated;
     return pool ? (await pool.query(sql, args)).rows : sqlite.prepare(sql.replace(/\$\d+/g, '?')).all(...args);
   }
   const now = () => new Date().toISOString();
@@ -248,7 +260,8 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     const existing = await byMobile(mobile);
     const at = now();
     if (existing) {
-      await q('UPDATE loyalty_guests SET name = $1, birthday = $2, outlet = $3, updated_at = $4 WHERE id = $5', [
+      // A guest who checks in again is back in the programme, so a removal is lifted by a real visit.
+      await q('UPDATE loyalty_guests SET name = $1, birthday = $2, outlet = $3, updated_at = $4, deleted_at = NULL, deleted_by = NULL, delete_reason = NULL WHERE id = $5', [
         name || existing.name, birthday || existing.birthday || null, outlet || existing.outlet || null, at, existing.id,
       ]);
       return byMobile(mobile);
@@ -261,7 +274,7 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
 
   async function guestDetail(mobile) {
     const guest = await byMobile(mobile);
-    if (!guest) return null;
+    if (!guest || guest.deleted_at) return null;
     const events = await q('SELECT * FROM loyalty_events WHERE guest_id = $1 ORDER BY created_at DESC LIMIT 50', [guest.id]);
     const offers = await q('SELECT * FROM loyalty_offers WHERE guest_id = $1 ORDER BY created_at DESC LIMIT 10', [guest.id]);
     return {
@@ -327,7 +340,7 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
 
   async function listGuests(outlets, { from = '', to = '' } = {}) {
     const at = now();
-    const guests = await q('SELECT * FROM loyalty_guests ORDER BY updated_at DESC LIMIT 2000');
+    const guests = await q('SELECT * FROM loyalty_guests WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 2000');
     const totals = await q(`SELECT guest_id,
         COALESCE(SUM(CASE WHEN points < 0 OR expires_at IS NULL OR expires_at > $1 THEN points ELSE 0 END), 0) AS balance,
         SUM(CASE WHEN kind = 'visit' THEN 1 ELSE 0 END) AS visits,
@@ -421,8 +434,8 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
   async function sheetRows({ mobile } = {}) {
     const at = now();
     const guests = mobile
-      ? await q('SELECT * FROM loyalty_guests WHERE mobile = $1', [mobile])
-      : await q('SELECT * FROM loyalty_guests ORDER BY created_at ASC LIMIT 5000');
+      ? await q('SELECT * FROM loyalty_guests WHERE mobile = $1 AND deleted_at IS NULL', [mobile])
+      : await q('SELECT * FROM loyalty_guests WHERE deleted_at IS NULL ORDER BY created_at ASC LIMIT 5000');
     if (!guests.length) return [];
     const events = await q('SELECT guest_id, outlet, kind, bill_amount, points, created_at, expires_at FROM loyalty_events ORDER BY created_at ASC');
     const offers = await q('SELECT mobile, status, created_at, sent_at FROM loyalty_offers ORDER BY created_at ASC');
@@ -470,8 +483,46 @@ export function createLoyaltyStore({ databasePath, connectionString, env = proce
     }));
   }
 
+  // Removing a guest hides them everywhere and keeps the row; restoring puts them back as they were.
+  async function removeGuest(mobile, { actor = '', reason = '' } = {}) {
+    const guest = await byMobile(mobile);
+    if (!guest || guest.deleted_at) return null;
+    const at = now();
+    await q('UPDATE loyalty_guests SET deleted_at = $1, deleted_by = $2, delete_reason = $3, updated_at = $4 WHERE id = $5',
+      [at, actor, String(reason || '').slice(0, 200), at, guest.id]);
+    return byMobile(mobile);
+  }
+
+  async function restoreGuest(mobile, { actor = '' } = {}) {
+    const guest = await byMobile(mobile);
+    if (!guest || !guest.deleted_at) return null;
+    await q('UPDATE loyalty_guests SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL, updated_at = $1 WHERE id = $2', [now(), guest.id]);
+    return byMobile(mobile);
+  }
+
+  async function listDeletedGuests(outlets) {
+    const wanted = new Set(outlets);
+    const rows = await q('SELECT * FROM loyalty_guests WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 200');
+    return rows
+      .filter((guest) => !guest.outlet || wanted.has(guest.outlet))
+      .map((guest) => ({ name: guest.name, mobile: guest.mobile, outlet: guest.outlet, deleted_at: guest.deleted_at, deleted_by: guest.deleted_by, delete_reason: guest.delete_reason }));
+  }
+
+  async function summaryRows() {
+    const guests = await q('SELECT id, outlet, created_at FROM loyalty_guests WHERE deleted_at IS NULL');
+    const events = await q('SELECT guest_id, outlet, kind, points, created_at FROM loyalty_events');
+    return {
+      guests: guests.map((g) => ({ id: g.id, outlet: g.outlet, created_at: g.created_at })),
+      events: events.map((e) => ({ guest_id: e.guest_id, outlet: e.outlet, kind: e.kind, points: Number(e.points) || 0, created_at: e.created_at })),
+    };
+  }
+
   return {
     settingsFor,
+    summaryRows,
+    removeGuest,
+    restoreGuest,
+    listDeletedGuests,
     saveSettings,
     settingsOverview,
     guestDetail,

@@ -5,6 +5,8 @@ const state = {
   settingsScope: '',
   guests: [],
   offers: [],
+  canDelete: false,
+  deletedGuests: [],
   allowedOutlets: [],
   outlet: '',
   selected: null,
@@ -142,8 +144,59 @@ function renderGuestList() {
     const who = el('div', 'who');
     who.append(el('strong', '', guest.name), el('small', '', `${guest.mobile} · ${guest.visits} visit${guest.visits === 1 ? '' : 's'} · ${guest.outlets.map(outletLabel).join(', ')}`));
     item.append(who, el('span', 'pts', `${guest.points} pts`));
+    if (state.canDelete) {
+      const remove = el('button', 'feedback-delete', 'Remove');
+      remove.type = 'button';
+      remove.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        if (!window.confirm(`Remove ${guest.name || guest.mobile} from the programme? Their record, points and history are kept and can be restored.`)) return;
+        try {
+          await api('/api/admin/loyalty/guest/delete', { method: 'POST', body: JSON.stringify({ mobile: guest.mobile }) });
+          await load();
+        } catch (error) {
+          window.alert(error.message);
+        }
+      });
+      item.append(remove);
+    }
     item.addEventListener('click', () => openGuest(guest.mobile));
     list.append(item);
+  }
+  renderDeletedGuests();
+}
+
+// Removed guests stay visible to the super admin, with a way back.
+function renderDeletedGuests() {
+  const list = $('#guest-list');
+  if (!list || !list.parentElement) return;
+  let host = $('#deleted-guests');
+  if (!host) {
+    host = el('div', 'feedback-deleted');
+    host.id = 'deleted-guests';
+    list.insertAdjacentElement('afterend', host);
+  }
+  host.replaceChildren();
+  host.hidden = !state.canDelete || !state.deletedGuests.length;
+  if (host.hidden) return;
+  host.append(el('p', 'feedback-deleted-head', `Removed guests · ${state.deletedGuests.length}`));
+  for (const guest of state.deletedGuests) {
+    const row = el('div', 'feedback-deleted-row');
+    const when = guest.deleted_at
+      ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(guest.deleted_at))
+      : '';
+    const text = el('span', 'feedback-deleted-text', `${guest.name || 'Guest'} · ${guest.mobile} · ${guest.outlet ? outletLabel(guest.outlet) : 'any outlet'} · removed ${when}${guest.delete_reason ? ` · ${guest.delete_reason}` : ''}`);
+    const restore = el('button', 'feedback-restore', 'Restore');
+    restore.type = 'button';
+    restore.addEventListener('click', async () => {
+      try {
+        await api('/api/admin/loyalty/guest/restore', { method: 'POST', body: JSON.stringify({ mobile: guest.mobile }) });
+        await load();
+      } catch (error) {
+        window.alert(error.message);
+      }
+    });
+    row.append(text, restore);
+    host.append(row);
   }
 }
 
@@ -239,6 +292,8 @@ async function load() {
   state.summary = data.summary;
   state.guests = data.guests;
   state.offers = data.offers;
+  state.canDelete = Boolean(data.canDelete);
+  state.deletedGuests = data.deletedGuests || [];
   state.allowedOutlets = data.allowedOutlets;
   if (state.selected) {
     const still = data.guests.find((guest) => guest.mobile === state.selected.guest.mobile);

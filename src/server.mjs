@@ -11,6 +11,8 @@ import { createReservationStore, indiaDate, VENUES } from './reservations.mjs';
 import { createFeedbackStore, guestOutcome, normalizeMobile, validateIncentive, visitedQuestion } from './feedback.mjs';
 import { createLoyaltyStore } from './loyalty.mjs';
 import { createWhatsAppSender, handleWebhook, verifySignature } from './feedback-whatsapp.mjs';
+import { CONTRACT_VERSION, buildSnapshotDays } from './central.mjs';
+import { createNotifier } from './central-notify.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const BODY_LIMIT = 16 * 1024;
@@ -214,6 +216,19 @@ export function createApp({
   const feedback = databasePath || process.env.DATABASE_URL ? createFeedbackStore({ databasePath, connectionString: process.env.DATABASE_URL }) : null;
   const loyalty = databasePath || process.env.DATABASE_URL ? createLoyaltyStore({ databasePath, connectionString: process.env.DATABASE_URL, env: feedbackEnv }) : null;
   const sessions = createSessionTools(sessionSecret);
+  const notifier = createNotifier();
+  // Recompute the windows this write touched and tell the collector. Never awaited by the request.
+  const pushSnapshot = (date) => {
+    if (!notifier.enabled) return;
+    Promise.resolve()
+      .then(async () => notifier.notify({
+        leads: await store.list({}),
+        feedback: feedback ? await feedback.list(OUTLETS) : [],
+        reservations: reservations ? await reservations.list() : [],
+        date,
+      }))
+      .catch(() => {});
+  };
   const passwordSalt = sessionSecret.slice(0, 32);
   const cookieFlags = `Path=/; HttpOnly; SameSite=Strict${secureCookies ? '; Secure' : ''}`;
   // ponytail: per-process limiting fits one Node instance; use a proxy/shared store when horizontally scaled.
@@ -328,6 +343,39 @@ export function createApp({
           generatedAt: new Date().toISOString(),
         });
       }
+      // The central snapshot contract, v1: counts and averages per outlet per day for the owner
+      // dashboard. Per-app bearer token; the dashboard's collector is the only caller.
+      if (url.pathname === '/central/snapshot' && request.method === 'GET') {
+        const centralToken = process.env.CENTRAL_SNAPSHOT_TOKEN;
+        if (!centralToken) return json(response, 503, { error: 'Central snapshot is not configured.' });
+        const authorization = String(request.headers.authorization || '');
+        const candidate = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+        if (!candidate || !safeTokenEqual(candidate, centralToken)) {
+          return json(response, 401, { error: 'Central snapshot authorization required.' });
+        }
+        const from = url.searchParams.get('from') || '';
+        const to = url.searchParams.get('to') || '';
+        if (!validDate(from) || !validDate(to) || to < from) return json(response, 400, { error: 'Choose a valid date range.' });
+        if ((Date.parse(to) - Date.parse(from)) / 864e5 + 1 > 400) return json(response, 400, { error: 'Choose a range of 400 days or fewer.' });
+        const [leads, feedbackItems, bookings, loyaltyRows] = await Promise.all([
+          store.list({}),
+          feedback ? feedback.list(OUTLETS) : [],
+          reservations ? reservations.list() : [],
+          // Counts only: members and the points ledger, never a name or a number.
+          loyalty ? loyalty.summaryRows() : Promise.resolve({ guests: [], events: [] }),
+        ]);
+        const snapshot = buildSnapshotDays({ leads, feedback: feedbackItems, reservations: bookings, loyalty: loyaltyRows, from, to });
+        return json(response, 200, {
+          system: 'walk-in-leads',
+          contract: CONTRACT_VERSION,
+          from,
+          to,
+          generated_at: new Date().toISOString(),
+          days: snapshot.days,
+          // Exact distinct numbers for this window, which daily rows cannot add up to.
+          totals: snapshot.totals,
+        });
+      }
       if (url.pathname === '/loyalty' || url.pathname === '/loyalty/') {
         response.writeHead(302, { location: '/admin#loyalty-report', 'cache-control': 'no-store' });
         return response.end();
@@ -347,6 +395,7 @@ export function createApp({
         if (!feedback) return json(response, 503, { error: 'Feedback unavailable.' });
         const input = await readJson(request);
         const record = await feedback.submitForm(input, input.source);
+        pushSnapshot(new Date().toISOString().slice(0, 10));
         return json(response, 201, { ok: true, id: record.id, ...guestOutcome(record, feedbackEnv) });
       }
       if (url.pathname === '/api/feedback/incentive' && request.method === 'POST') {
@@ -448,7 +497,9 @@ export function createApp({
       if (url.pathname === '/api/reservation-venues' && request.method === 'GET') return json(response,200,{ venues: VENUES });
       if (url.pathname === '/api/reservations' && request.method === 'POST') {
         if (!reservations) return json(response,503,{error:'Reservations unavailable.'});
-        return json(response,201,{reservation:await reservations.create(await readJson(request))});
+        const created = await reservations.create(await readJson(request));
+        pushSnapshot(created.date || new Date().toISOString().slice(0, 10));
+        return json(response,201,{reservation:created});
       }
       if (url.pathname === '/api/reservation-status' && request.method === 'POST') {
         const input = await readJson(request);
@@ -496,11 +547,22 @@ export function createApp({
             hiddenPast = list.filter(r => r.date < today).length;
             list = list.filter(r => r.date >= today);
           }
-          return json(response,200,{reservations:list,allowedOutlets:allowed,today,hiddenPast,showPast,range});
+          const canDelete = session.scope === 'super';
+          return json(response,200,{reservations:list,allowedOutlets:allowed,today,hiddenPast,showPast,range,canDelete,deleted:canDelete?await reservations.listDeleted():[]});
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/reservations/action') {
           const input = await readJson(request);
           return json(response,200,{reservation:await reservations.change(input.id,input,session.scope,allowed)});
+        }
+        if (request.method === 'POST' && (url.pathname === '/api/admin/reservations/delete' || url.pathname === '/api/admin/reservations/restore')) {
+          if (session.scope !== 'super') return json(response,403,{error:'Only the super admin can remove or restore a reservation.'});
+          const input = await readJson(request);
+          const restoring = url.pathname.endsWith('/restore');
+          const saved = restoring
+            ? await reservations.restore(String(input.id||''),{actor:session.scope})
+            : await reservations.remove(String(input.id||''),{actor:session.scope,reason:String(input.reason||'')});
+          if (!saved) return json(response,409,{error:restoring?'That reservation is not removed.':'That reservation is already removed.'});
+          return json(response,200,{ok:true,reservation:saved});
         }
       }
       if (request.method === 'POST' && url.pathname === '/api/customers/match') {
@@ -570,6 +632,7 @@ export function createApp({
         }).catch((err) => {
           console.error('Google Sheets sync failed:', err.message);
         });
+        pushSnapshot(lead.visit_date || new Date().toISOString().slice(0, 10));
         return json(response, 201, { lead });
       }
 
@@ -627,6 +690,8 @@ export function createApp({
             canEditDefault: session.scope === 'all' || session.scope === 'super',
             sheet: { name: loyaltySheetName, configured: Boolean(googleSheetId && googleServiceAccountEmail && googlePrivateKey) },
             guests, offers, summary, range, allowedOutlets: allowed, outlet,
+            canDelete: session.scope === 'super',
+            deletedGuests: session.scope === 'super' ? await loyalty.listDeletedGuests(allowed) : [],
           });
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/import') {
@@ -634,6 +699,22 @@ export function createApp({
           const leads = await scopedLeads(session);
           const result = await loyalty.importLeads(leads);
           return json(response, 200, { ok: true, ...result });
+        }
+        if (request.method === 'POST' && (url.pathname === '/api/admin/loyalty/guest/delete' || url.pathname === '/api/admin/loyalty/guest/restore')) {
+          if (session.scope !== 'super') return json(response, 403, { error: 'Only the super admin can remove or restore a loyalty customer.' });
+          const input = await readJson(request);
+          const mobile = normalizeMobile(String(input.mobile || ''));
+          if (!mobile) return json(response, 400, { error: 'Choose a guest first.' });
+          const restoring = url.pathname.endsWith('/restore');
+          const known = restoring
+            ? (await loyalty.listDeletedGuests(allowed)).find((guest) => guest.mobile === mobile)
+            : await loyalty.guestDetail(mobile);
+          if (!known || (known.outlet && !allowed.includes(known.outlet))) return json(response, 404, { error: 'Guest not found.' });
+          const saved = restoring
+            ? await loyalty.restoreGuest(mobile, { actor: session.scope })
+            : await loyalty.removeGuest(mobile, { actor: session.scope, reason: String(input.reason || '') });
+          if (!saved) return json(response, 409, { error: restoring ? 'That guest is not removed.' : 'That guest is already removed.' });
+          return json(response, 200, { ok: true, guest: { name: saved.name, mobile: saved.mobile } });
         }
         if (request.method === 'POST' && url.pathname === '/api/admin/loyalty/sheet') {
           if (session.scope !== 'all' && session.scope !== 'super') return json(response, 403, { error: 'Only the group login can refresh the loyalty sheet.' });
