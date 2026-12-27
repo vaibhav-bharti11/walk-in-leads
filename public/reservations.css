@@ -404,6 +404,7 @@ select[data-skin] {
 .thankyou-modal :is(.result-action,.incentive-actions button,.incentive-block button){border-radius:12px !important;min-height:48px;padding:0 20px !important;font-size:.95rem}
 
 /* Real photographed cocktail, blended into the cream card so there is no box or halo. */
+.thankyou-modal .photo-credit { white-space: normal; margin: 0 0 12px; font-size: 9.5px; }
 .thankyou-modal .incentive-glass {
   display:block;width:132px;height:auto;margin:2px auto 10px;
   background:none;border:0;box-shadow:none;border-radius:0;

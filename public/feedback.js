@@ -124,6 +124,11 @@ form.addEventListener('submit', async (event) => {
       const glass = document.createElement('div');
       glass.innerHTML = COCKTAIL_GLASS;
       incentive.insertBefore(glass.firstElementChild, incentiveTitle);
+      // The attribution belongs beside the photograph, not at the foot of the form.
+      const credit = document.createElement('p');
+      credit.className = 'photo-credit';
+      credit.textContent = 'Glass photo: Bruce The Deus, CC BY-SA 4.0, Wikimedia Commons.';
+      incentive.insertBefore(credit, incentiveTitle);
     }
     incentiveForm.elements.name.value = form.elements.name.value.trim();
     incentiveForm.elements.birthday.max = new Date().toISOString().slice(0, 10);
